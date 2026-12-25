@@ -475,6 +475,11 @@ class ANETranscriber:
 # ── Shared postprocessing ────────────────────────────────────────
 
 
+def _openers_said(text: str, config: "LLMConfig", output_language: str | None) -> str:
+    """The speech to look for openers in. A translation cannot start with the speaker's English one."""
+    return text if (output_language or config.output_language or "en") == "en" else ""
+
+
 def _is_speakers_opener(opener: str, spoken: str, rest: str) -> bool:
     """True if the speaker started with this opener and the rest of the reply has lost it."""
     opener, spoken, rest = (" ".join(re.findall(r"\w+", s.lower())) for s in (opener, spoken, rest))
@@ -619,6 +624,7 @@ class TextCleaner:
         from mlx_lm.sample_utils import make_sampler
 
         system_prompt = self._config.get_system_prompt(output_language)
+        spoken = _openers_said(text, self._config, output_language)
         # Disable reasoning in the template, including Qwen3.5 which does not
         # support the older /no_think soft switch.
         messages = [
@@ -692,7 +698,7 @@ class TextCleaner:
         result = result_box[0]
         logger.debug("LLM raw result: %r", result[:100] if len(result) > 100 else result)
         self._last_cleanup_failed = False
-        return _postprocess(result.strip(), text)
+        return _postprocess(result.strip(), spoken)
 
 
 def _complete_reply(result: dict) -> str:
@@ -730,6 +736,7 @@ class APITextCleaner:
             return text
 
         system_prompt = self._config.get_system_prompt(output_language)
+        spoken = _openers_said(text, self._config, output_language)
 
         payload = json.dumps(
             {
@@ -752,7 +759,7 @@ class APITextCleaner:
         try:
             with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
                 result = json.loads(resp.read())
-            return _postprocess(_complete_reply(result), text)
+            return _postprocess(_complete_reply(result), spoken)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             logger.warning("API %s: %s, retrying...", type(e).__name__, e)
             import time
@@ -761,7 +768,7 @@ class APITextCleaner:
             try:
                 with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
                     result = json.loads(resp.read())
-                return _postprocess(_complete_reply(result), text)
+                return _postprocess(_complete_reply(result), spoken)
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e2:
                 logger.error("API retry failed: %s, returning raw text", e2)
                 self._last_cleanup_failed = True

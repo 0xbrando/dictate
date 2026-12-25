@@ -133,6 +133,25 @@ def test_only_openers_the_model_added_are_removed(spoken, reply, typed):
         assert cleaner.cleanup(spoken) == typed  # this one is answered on the retry
 
 
+@pytest.mark.parametrize("language, reply, typed", [
+    ("es", "Sure! Claro, vamos.", "Claro, vamos."),
+    ("de", "Sure, ich komme um drei.", "ich komme um drei."),
+    ("en", "Sure, let's go.", "Sure, let's go."),
+])
+def test_a_translation_does_not_keep_an_english_opener(language, reply, typed):
+    # The menu sets the language in the shared settings, not on each call.
+    cleaner, library = _local_cleaner(lambda _prompt: [reply])
+    cleaner._config.output_language = language
+    with library:
+        assert cleaner.cleanup("sure lets go") == typed
+
+    cleaner = APITextCleaner(LLMConfig(backend=LLMBackend.API, output_language=language))
+    replies = [_api_reply(reply, "stop"), TimeoutError("slow"), _api_reply(reply, "stop")]
+    with patch("dictate.transcribe.api_urlopen", side_effect=replies), patch("time.sleep"):
+        assert cleaner.cleanup("sure lets go") == typed
+        assert cleaner.cleanup("sure lets go") == typed
+
+
 SPOKEN = "um can you send me the notes from the meeting please"
 CLIP = np.zeros(16000, dtype=np.int16)
 
