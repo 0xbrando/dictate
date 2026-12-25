@@ -106,10 +106,20 @@ def test_the_server_is_given_room_for_text_without_spaces():
     ("sure i can meet you at three", "Sure, I can meet you at three.", "Sure, I can meet you at three."),
     ("Of course we can.", "Of course, we can.", "Of course, we can."),
     ("result two wins and a draw", "Result: two wins and a draw.", "Result: two wins and a draw."),
+    # Still theirs after a filler that the model dropped.
+    ("um sure i can meet you at three", "Sure, I can meet you at three.", "Sure, I can meet you at three."),
+    ("yeah of course we can do that", "Of course, we can do that.", "Of course, we can do that."),
+    ("okay so the result is two wins", "Result:\n- two wins", "Result:\n- two wins"),
     # Added by the model, so it goes.
     ("can we meet at three", "Sure, can we meet at three?", "can we meet at three?"),
+    ("can you answer the phone", "Answer: Can you answer the phone?", "Can you answer the phone?"),
+    ("can you answer the phone", "Answer: ¿Puedes contestar el teléfono?", "¿Puedes contestar el teléfono?"),
+    ("please make sure the crew locks the gate", "Sure! Here's the corrected text: Please ensure the crew locks the gate.",
+     "Please ensure the crew locks the gate."),
     # One of each.
     ("sure lets go", "Sure, here's the corrected text: Sure, let's go.", "Sure, let's go."),
+    ("sure lets go", "Sure! Here's the corrected text: Sure, let's go.", "Sure, let's go."),
+    ("sure lets go", "Sure! Here's the corrected text: Let's go.", "Sure! Let's go."),
 ])
 def test_only_openers_the_model_added_are_removed(spoken, reply, typed):
     cleaner, library = _local_cleaner(lambda _prompt: [reply])
@@ -117,8 +127,10 @@ def test_only_openers_the_model_added_are_removed(spoken, reply, typed):
         assert cleaner.cleanup(spoken) == typed
 
     cleaner = APITextCleaner(LLMConfig(backend=LLMBackend.API))
-    with patch("dictate.transcribe.api_urlopen", return_value=_api_reply(reply, "stop")):
+    replies = [_api_reply(reply, "stop"), TimeoutError("slow"), _api_reply(reply, "stop")]
+    with patch("dictate.transcribe.api_urlopen", side_effect=replies), patch("time.sleep"):
         assert cleaner.cleanup(spoken) == typed
+        assert cleaner.cleanup(spoken) == typed  # this one is answered on the retry
 
 
 SPOKEN = "um can you send me the notes from the meeting please"
@@ -139,12 +151,13 @@ def test_a_crash_in_cleanup_types_the_spoken_words():
     assert pipeline.last_cleanup_failed
 
 
-@pytest.mark.parametrize("fast_model_fails", [False, True])
+BROKEN = {"load_model.side_effect": OSError("no internet")}
+
+
 @patch("dictate.config.is_model_cached", return_value=True)
-def test_dictation_works_when_the_cleanup_model_cannot_load(_cached, fast_model_fails):
-    broken = {"load_model.side_effect": OSError("no internet")}
-    pipeline = _pipeline(**({} if fast_model_fails else broken))
-    pipeline._fast_cleaner = MagicMock(**(broken if fast_model_fails else {}))
+def test_dictation_works_when_the_cleanup_model_cannot_load(_cached):
+    pipeline = _pipeline(**BROKEN)
+    pipeline._fast_cleaner = MagicMock()
     pipeline.preload_models()
 
     assert not pipeline.cleanup_available
@@ -153,6 +166,16 @@ def test_dictation_works_when_the_cleanup_model_cannot_load(_cached, fast_model_
     # A model that failed to load is not tried again on every clip.
     pipeline._cleaner.cleanup.assert_not_called()
     pipeline._fast_cleaner.cleanup.assert_not_called()
+
+
+@patch("dictate.config.is_model_cached", return_value=True)
+def test_a_broken_fast_model_leaves_short_clips_to_the_server(_cached):
+    pipeline = _pipeline(**{"cleanup.return_value": "Can you send me the notes?"})
+    pipeline._fast_cleaner = MagicMock(**BROKEN)
+    pipeline.preload_models()
+
+    assert pipeline.cleanup_available
+    assert pipeline.process(CLIP) == "Can you send me the notes?"
 
 
 @patch("dictate.config.is_model_cached", return_value=True)
@@ -178,7 +201,9 @@ def test_whisper_keeps_working_while_another_engine_loads():
     config.model = "parakeet-tdt-v3-coreml"
     config.language = "es"
     library = MagicMock(**{"transcribe.return_value": {"text": "hola"}})
-    with patch.dict(sys.modules, {"mlx_whisper": library}):
+    with patch.dict(sys.modules, {"mlx_whisper": library}), patch("dictate.mlx_check.is_mlx_available", return_value=True):
+        whisper.load_model()
+        assert library.transcribe.call_args.kwargs["path_or_hf_repo"] == "mlx-community/whisper-large-v3-turbo"
         assert whisper.transcribe(CLIP, 16000) == "hola"
     used = library.transcribe.call_args.kwargs
     assert used["path_or_hf_repo"] == "mlx-community/whisper-large-v3-turbo"
@@ -238,6 +263,15 @@ def test_a_recording_that_cannot_be_read_is_an_error_not_silence(helper, plan):
         transcriber.transcribe(CLIP, 16000)
     # The next recording works.
     assert transcriber.transcribe(CLIP, 16000) == "send the notes"
+
+
+def test_a_restart_does_not_hold_the_recording_for_ten_minutes(helper):
+    wait = ANETranscriber._readline_with_timeout
+    limits = []
+    with patch.object(ANETranscriber, "_readline_with_timeout",
+                      side_effect=lambda stream, limit: limits.append(limit) or wait(stream, limit)):
+        helper("crash", HEARD).transcribe(CLIP, 16000)
+    assert limits == [600, 30, 60, 30]
 
 
 def test_silence_is_still_silence(helper):

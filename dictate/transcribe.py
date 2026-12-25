@@ -369,7 +369,7 @@ class ANETranscriber:
             with contextlib.suppress(Exception):
                 proc.kill()
 
-    def load_model(self) -> None:
+    def load_model(self, timeout: float = 600) -> None:
         """Start the persistent Swift helper and load CoreML models once."""
         if self._model_loaded:
             return
@@ -396,7 +396,7 @@ class ANETranscriber:
             if not self._server.stdout:
                 raise RuntimeError("dictate-stt serve did not expose stdout")
 
-            line = self._readline_with_timeout(self._server.stdout, 600)
+            line = self._readline_with_timeout(self._server.stdout, timeout)
             if not line:
                 raise RuntimeError("dictate-stt serve exited early; see helper logs")
 
@@ -456,7 +456,8 @@ class ANETranscriber:
                     # A timeout is not retried: the wait has been long enough already.
                     logger.warning("ANE helper failed, restarting it for one more try: %s", e)
                     self._stop_server()
-                    self.load_model()
+                    # The models are already on disk, so a restart takes seconds. Don't hold the clip for 10 minutes.
+                    self.load_model(timeout=60)
                     result = self._ask_server(wav_path)
             except Exception as e:
                 logger.error("ANE transcription failed: %s", e)
@@ -472,6 +473,14 @@ class ANETranscriber:
 
 
 # ── Shared postprocessing ────────────────────────────────────────
+
+
+def _is_speakers_opener(opener: str, spoken: str, rest: str) -> bool:
+    """True if the speaker started with this opener and the rest of the reply has lost it."""
+    opener, spoken, rest = (" ".join(re.findall(r"\w+", s.lower())) for s in (opener, spoken, rest))
+    started_with_it = re.match(rf"(?:(?:um|uh|oh|ah|so|well|yeah|yes|okay|ok|like|and|but|the) )*{opener}\b", spoken)
+    count = rf"\b{opener}\b"
+    return bool(started_with_it) and len(re.findall(count, spoken)) > len(re.findall(count, rest))
 
 
 def _postprocess(text: str, spoken: str = "") -> str:
@@ -491,7 +500,6 @@ def _postprocess(text: str, spoken: str = "") -> str:
     # Also strip incomplete think blocks (when max_tokens cuts off generation)
     text = re.sub(r"<think>.*", "", text, flags=re.DOTALL)
     text = text.strip()
-    text_lower = text.lower()
 
     preambles = [
         "Sure, here's the corrected text:",
@@ -533,12 +541,14 @@ def _postprocess(text: str, spoken: str = "") -> str:
         "Answer:",
     ]
 
-    spoken_words = re.findall(r"\w+", spoken.lower())
+    said = ""
     for preamble in preambles:
-        words = re.findall(r"\w+", preamble.lower())
-        if text_lower.startswith(preamble.lower()) and spoken_words[: len(words)] != words:
-            text = text[len(preamble) :].strip()
-            text_lower = text.lower()
+        if text.lower().startswith(preamble.lower()):
+            rest = text[len(preamble) :].strip()
+            if _is_speakers_opener(preamble, spoken, rest):
+                said = text[: len(text) - len(rest)]
+            text = rest
+    text = said + text
 
     if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
         text = text[1:-1]
@@ -973,7 +983,11 @@ class TranscriptionPipeline:
         if self._fast_cleaner:
             if on_progress:
                 on_progress("Loading fast local model...")
-            self._fast_cleaner.load_model()
+            try:
+                self._fast_cleaner.load_model()
+            except Exception:
+                logger.exception("Fast local model failed to load, sending short clips to the API too")
+                self._fast_cleaner = None
 
         # Get LLM model info
         llm_model = getattr(self._cleaner, "_config", None)
