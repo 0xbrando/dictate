@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 API_TIMEOUT_SECONDS = 15
 LOCAL_LLM_TIMEOUT_SECONDS = 10
+# Enough for a short clip to become an email. A model that starts rambling runs past it.
+MIN_OUTPUT_TOKENS = 100
 MLX_UNAVAILABLE_HINT = (
     "Check macOS/Metal compatibility, disable LLM cleanup for raw ANE dictation, "
     "or point the API backend at a localhost LLM server."
@@ -557,6 +559,11 @@ def _postprocess(text: str) -> str:
 # ── Text cleaners ────────────────────────────────────────────────
 
 
+def _token_limit(text: str, ceiling: int) -> int:
+    """Room to return all of the text: a token is at least one byte in any language."""
+    return min(ceiling, max(MIN_OUTPUT_TOKENS, len(text.encode())))
+
+
 class TextCleaner:
     """Cleans up transcription text using a local MLX model."""
 
@@ -595,7 +602,7 @@ class TextCleaner:
             self._last_cleanup_failed = True
             return text
 
-        from mlx_lm import generate
+        from mlx_lm import stream_generate
         from mlx_lm.sample_utils import make_sampler
 
         system_prompt = self._config.get_system_prompt(output_language)
@@ -612,24 +619,29 @@ class TextCleaner:
             enable_thinking=False,
         )
 
-        input_words = len(text.split())
-        max_tokens = min(self._config.max_tokens, max(50, input_words * 3))
+        max_tokens = _token_limit(text, self._config.max_tokens)
         sampler = make_sampler(temp=self._config.temperature)
+        deadline = time.monotonic() + LOCAL_LLM_TIMEOUT_SECONDS
 
         result_box: list[str] = []
         error_box: list[BaseException] = []
 
         def _run_generate() -> None:
             try:
-                result_box.append(
-                    generate(
-                        self._model,
-                        self._tokenizer,
-                        prompt=prompt,
-                        max_tokens=max_tokens,
-                        sampler=sampler,
-                    )
-                )
+                result = ""
+                for part in stream_generate(
+                    self._model,
+                    self._tokenizer,
+                    prompt=prompt,
+                    max_tokens=max_tokens,
+                    sampler=sampler,
+                ):
+                    if time.monotonic() > deadline:
+                        return  # The raw text is already out. Free the model for the next clip.
+                    result += part.text
+                if part.finish_reason == "length":
+                    raise RuntimeError(f"model was cut off at {max_tokens} tokens")
+                result_box.append(result)
             except BaseException as e:
                 error_box.append(e)
             finally:
@@ -670,6 +682,14 @@ class TextCleaner:
         return _postprocess(result.strip())
 
 
+def _complete_reply(result: dict) -> str:
+    """Return the server's text, or raise if it stopped partway through."""
+    choice = result["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise ValueError("reply was cut off at the token limit")
+    return choice["message"]["content"].strip()
+
+
 class APITextCleaner:
     """Cleans up transcription text via an OpenAI-compatible API server."""
 
@@ -697,8 +717,6 @@ class APITextCleaner:
             return text
 
         system_prompt = self._config.get_system_prompt(output_language)
-        input_words = len(text.split())
-        max_tokens = min(self._config.max_tokens, max(50, input_words * 3))
 
         payload = json.dumps(
             {
@@ -707,7 +725,7 @@ class APITextCleaner:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": text},
                 ],
-                "max_tokens": max_tokens,
+                "max_tokens": _token_limit(text, self._config.max_tokens),
                 "temperature": self._config.temperature,
             }
         ).encode()
@@ -721,8 +739,7 @@ class APITextCleaner:
         try:
             with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
                 result = json.loads(resp.read())
-            content = result["choices"][0]["message"]["content"].strip()
-            return _postprocess(content)
+            return _postprocess(_complete_reply(result))
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             logger.warning("API %s: %s, retrying...", type(e).__name__, e)
             import time
@@ -731,17 +748,16 @@ class APITextCleaner:
             try:
                 with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
                     result = json.loads(resp.read())
-                content = result["choices"][0]["message"]["content"].strip()
-                return _postprocess(content)
+                return _postprocess(_complete_reply(result))
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e2:
                 logger.error("API retry failed: %s, returning raw text", e2)
                 self._last_cleanup_failed = True
                 return text
-            except (json.JSONDecodeError, KeyError, IndexError) as e2:
+            except (ValueError, KeyError, IndexError) as e2:
                 logger.error("API returned unexpected response on retry: %s", e2)
                 self._last_cleanup_failed = True
                 return text
-        except (json.JSONDecodeError, KeyError, IndexError) as e:
+        except (ValueError, KeyError, IndexError) as e:
             logger.error("API returned unexpected response: %s — check server config", e)
             self._last_cleanup_failed = True
             return text

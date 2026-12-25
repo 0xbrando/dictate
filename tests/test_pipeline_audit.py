@@ -1,6 +1,7 @@
 """Regression coverage for fresh-install and persistent-helper failures."""
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -62,7 +63,7 @@ def test_qwen_cleanup_disables_thinking_in_template():
     cleaner._model = object()
     cleaner._tokenizer = MagicMock()
     llm = MagicMock()
-    llm.generate.return_value = 'Hello world.'
+    llm.stream_generate.return_value = [SimpleNamespace(text='Hello world.', finish_reason='stop')]
     with patch.dict(sys.modules, {'mlx_lm': llm, 'mlx_lm.sample_utils': MagicMock()}):
         assert cleaner.cleanup('hello world') == 'Hello world.'
     assert cleaner._tokenizer.apply_chat_template.call_args.kwargs['enable_thinking'] is False

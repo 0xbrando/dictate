@@ -106,7 +106,7 @@ class TestLLMConfig:
         assert c.enabled is True
         assert c.backend == LLMBackend.LOCAL
         assert c.temperature == 0.0
-        assert c.max_tokens == 300
+        assert c.max_tokens == 4096
         assert c.output_language is None
         assert c.writing_style == "clean"
         assert c.dictionary is None
