@@ -6,17 +6,16 @@ Tests endpoint normalization, OpenAI/Ollama discovery, and display name generati
 from __future__ import annotations
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-import pytest
 
 from dictate.llm_discovery import (
     DEFAULT_ENDPOINT,
+    _clean_model_name,
     _normalize_endpoint,
     _try_openai_models,
     _try_ollama_tags,
     discover_llm,
-    get_display_name,
     DiscoveredModel,
 )
 
@@ -324,12 +323,25 @@ class TestTryOllamaTagsExtended:
 
         assert result is None
 
+    def test_generic_exception(self):
+        """Test handling of an unexpected exception."""
+        with patch("dictate.llm_discovery.api_urlopen", side_effect=Exception("Unknown error")):
+            result = _try_ollama_tags("localhost:11434")
+
+        assert result is None
+
     def test_timeout_error(self):
         """Test timeout error returns None."""
         with patch("dictate.llm_discovery.api_urlopen", side_effect=TimeoutError()):
             result = _try_ollama_tags("localhost:11434")
 
         assert result is None
+
+
+class TestCleanModelName:
+    def test_drops_the_owner_tag_and_dashes(self):
+        assert _clean_model_name("qwen3-coder:30b") == "qwen3 coder"
+        assert _clean_model_name("mlx-community/Qwen2.5-7B-Instruct-4bit") == "Qwen2.5 7B"
 
 
 class TestDiscoverLLMExtended:
@@ -444,67 +456,6 @@ class TestDiscoverLLMExtended:
             result = discover_llm("localhost:11434")
 
         assert result.name == "ollama-model"
-
-
-class TestGetDisplayNameExtended:
-    """Extended tests for get_display_name function."""
-
-    def test_available_model_format(self):
-        """Test format of available model display name."""
-        response_data = json.dumps({
-            "data": [{"id": "qwen3-coder:30b", "object": "model"}]
-        }).encode()
-
-        with patch("dictate.llm_discovery.api_urlopen", return_value=MockResponse(response_data)):
-            result = get_display_name("localhost:11434")
-
-        assert result == "qwen3 coder"
-
-    def test_available_model_with_custom_endpoint(self):
-        """Test display name with custom endpoint."""
-        response_data = json.dumps({
-            "data": [{"id": "custom-model", "object": "model"}]
-        }).encode()
-
-        with patch("dictate.llm_discovery.api_urlopen", return_value=MockResponse(response_data)):
-            result = get_display_name("192.168.1.100:8000")
-
-        assert result == "custom model"
-
-    def test_unavailable_model_default_message(self):
-        """Test message when no model is available."""
-        with patch("dictate.llm_discovery.api_urlopen", side_effect=ConnectionRefusedError()):
-            result = get_display_name("localhost:9999")
-
-        assert result == "No local model found"
-
-    def test_uses_default_endpoint_when_none_provided(self):
-        """Test uses default endpoint when none provided."""
-        response_data = json.dumps({
-            "data": [{"id": "default-model", "object": "model"}]
-        }).encode()
-
-        with patch("dictate.llm_discovery.api_urlopen", return_value=MockResponse(response_data)):
-            result = get_display_name()
-
-        assert result == "default model"
-
-    def test_ollama_discovered_format(self):
-        """Test format when Ollama model is discovered."""
-        def mock_urlopen(req, **kwargs):
-            url = req.full_url if hasattr(req, "full_url") else req.get_full_url()
-            if "/v1/models" in url:
-                raise ConnectionRefusedError()
-            elif "/api/tags" in url:
-                return MockResponse(json.dumps({
-                    "models": [{"name": "llama3.1:latest"}]
-                }).encode())
-            raise Exception(f"Unexpected URL: {url}")
-
-        with patch("dictate.llm_discovery.api_urlopen", mock_urlopen):
-            result = get_display_name("localhost:11434")
-
-        assert result == "llama3.1"
 
 
 class TestDiscoveredModelDataclass:

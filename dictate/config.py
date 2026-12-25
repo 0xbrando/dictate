@@ -54,7 +54,6 @@ class LLMModel(str, Enum):
 
 # STT Models
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
-PARAKEET_V2_MODEL = "mlx-community/parakeet-tdt-0.6b-v2"  # English only
 PARAKEET_V3_MODEL = "mlx-community/parakeet-tdt-0.6b-v3"  # 25 European languages, same speed
 QWEN3_ASR_MODEL = "mlx-community/Qwen3-ASR-0.6B-8bit"  # 52 languages, faster than Whisper
 
@@ -160,7 +159,6 @@ class VADConfig:
     rms_threshold: float = 0.012
     silence_timeout_s: float = 2.0
     pre_roll_s: float = 0.25
-    post_roll_s: float = 0.15
 
 
 @dataclass
@@ -203,27 +201,11 @@ class LLMConfig:
     backend: LLMBackend = LLMBackend.LOCAL
     model_choice: LLMModel = LLMModel.QWEN25_1_5B
     api_url: str = "http://localhost:8005/v1/chat/completions"
-    endpoint: str = "localhost:11434"  # LLM endpoint for local API servers
     max_tokens: int = 4096
     temperature: float = 0.0
     output_language: str | None = None
     writing_style: str = "clean"
     dictionary: list[str] | None = None
-
-    @property
-    def endpoint_api_url(self) -> str:
-        """Get the OpenAI-compatible API URL from the endpoint."""
-        endpoint = self.endpoint.strip()
-        # Remove protocol prefix if present
-        if endpoint.startswith("http://"):
-            endpoint = endpoint[7:]
-        elif endpoint.startswith("https://"):
-            endpoint = endpoint[8:]
-        # Remove trailing slash and path
-        endpoint = endpoint.split("/")[0]
-        host = endpoint.split(":")[0]
-        scheme = "http" if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") else "https"
-        return f"{scheme}://{endpoint}/v1/chat/completions"
 
     @property
     def model(self) -> str:
@@ -305,26 +287,10 @@ class LLMConfig:
 
         return f"{translation_instruction}{base}{dict_instruction}{style}"
 
-    @property
-    def system_prompt(self) -> str:
-        return self.get_system_prompt()
-
-    def get_command_prompt(self) -> str:
-        return (
-            "You are a text editing assistant. The user will speak a command describing "
-            "how to modify text. The CLIPBOARD contains the text to modify. "
-            "Apply the spoken command to the clipboard text and output ONLY the modified result. "
-            "Common commands: 'make it shorter', 'make it formal', 'fix the grammar', "
-            "'translate to Spanish', 'rewrite as bullet points', 'delete the last sentence', "
-            "'add a greeting'. Output ONLY the final text, no explanations."
-        )
-
 
 @dataclass
 class KeybindConfig:
     ptt_key: "Key" = field(default_factory=lambda: keyboard.Key.ctrl_l)
-    quit_key: "Key" = field(default_factory=lambda: keyboard.Key.esc)
-    quit_modifier: "Key" = field(default_factory=lambda: keyboard.Key.cmd)
 
 
 @dataclass

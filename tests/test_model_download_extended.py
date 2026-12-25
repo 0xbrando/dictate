@@ -9,12 +9,10 @@ import threading
 import time
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 from dictate.model_download import (
     MODEL_SIZES,
     ProgressTracker,
-    TqdmProgressWrapper,
     download_model,
     get_model_size,
     get_model_size_gb,
@@ -104,93 +102,12 @@ class TestProgressTrackerExtended:
         callback = MagicMock()
         tracker = ProgressTracker(callback)
         assert tracker.callback is callback
-        assert tracker.total_bytes == 0
-        assert tracker.downloaded_bytes == 0
         assert tracker._last_reported_percent == -1.0
 
     def test_init_without_callback(self):
         """Test initialization without callback."""
         tracker = ProgressTracker(None)
         assert tracker.callback is None
-
-    def test_update_total(self):
-        """Test update_total sets total_bytes."""
-        tracker = ProgressTracker(None)
-        tracker.update_total(1000)
-        assert tracker.total_bytes == 1000
-
-    def test_update_progress_no_callback(self):
-        """Test update_progress works without callback."""
-        tracker = ProgressTracker(None)
-        tracker.update_total(100)
-        tracker.update_progress(50)
-        assert tracker.downloaded_bytes == 50
-
-    def test_update_progress_triggers_callback(self):
-        """Test update_progress triggers callback with correct percentage."""
-        callbacks = []
-        
-        def callback(percent: float) -> None:
-            callbacks.append(percent)
-        
-        tracker = ProgressTracker(callback)
-        tracker.update_total(100)
-        tracker.update_progress(50)
-        
-        assert len(callbacks) == 1
-        assert callbacks[0] == 50.0
-
-    def test_update_progress_throttling_1_percent(self):
-        """Test callback is throttled to 1% changes."""
-        callbacks = []
-        
-        def callback(percent: float) -> None:
-            callbacks.append(percent)
-        
-        tracker = ProgressTracker(callback)
-        tracker.update_total(1000)
-        
-        # Small updates should be throttled
-        tracker.update_progress(5)  # 0.5% — fires (1.5% delta from initial -1.0)
-        tracker.update_progress(5)  # 1.0% — skipped (0.5% delta)
-        tracker.update_progress(5)  # 1.5% — fires (1.0% delta from 0.5%)
-        
-        # Two callbacks: at 0.5% and 1.5%
-        assert len(callbacks) == 2
-
-    def test_update_progress_reports_at_1_percent_threshold(self):
-        """Test callback reports at 1% threshold."""
-        callbacks = []
-        
-        def callback(percent: float) -> None:
-            callbacks.append(percent)
-        
-        tracker = ProgressTracker(callback)
-        tracker.update_total(100)
-        
-        # First update to 1%
-        tracker.update_progress(1)
-        assert len(callbacks) == 1
-        assert callbacks[0] == 1.0
-        
-        # Next update to 2%
-        tracker.update_progress(1)
-        assert len(callbacks) == 2
-        assert callbacks[1] == 2.0
-
-    def test_update_progress_reports_at_99_9(self):
-        """Test callback reports when >= 99.9%."""
-        callbacks = []
-        
-        def callback(percent: float) -> None:
-            callbacks.append(percent)
-        
-        tracker = ProgressTracker(callback)
-        tracker.update_total(1000)
-        
-        # Update to 99.9%
-        tracker.update_progress(999)
-        assert callbacks[-1] == 99.9
 
     def test_report_completion_sends_100(self):
         """Test report_completion sends 100%."""
@@ -217,118 +134,6 @@ class TestProgressTrackerExtended:
         tracker.report_completion()
         
         assert callbacks.count(100.0) == 1
-
-    def test_update_progress_after_completion(self):
-        """Test update_progress after completion doesn't re-report."""
-        callbacks = []
-        
-        def callback(percent: float) -> None:
-            callbacks.append(percent)
-        
-        tracker = ProgressTracker(callback)
-        tracker.update_total(100)
-        tracker.update_progress(100)
-        tracker.report_completion()
-        
-        callback_count = len(callbacks)
-        tracker.update_progress(10)  # Extra update
-        
-        # Should not add more callbacks after completion
-        assert len(callbacks) == callback_count
-
-    def test_zero_total_bytes(self):
-        """Test behavior with zero total bytes."""
-        callbacks = []
-        
-        def callback(percent: float) -> None:
-            callbacks.append(percent)
-        
-        tracker = ProgressTracker(callback)
-        tracker.update_total(0)
-        tracker.update_progress(100)
-        
-        # Should not trigger callback with zero total
-        assert len(callbacks) == 0
-
-
-class TestTqdmProgressWrapperExtended:
-    """Extended tests for TqdmProgressWrapper class."""
-
-    def test_init(self):
-        """Test initialization."""
-        tracker = ProgressTracker(None)
-        wrapper = TqdmProgressWrapper(tracker)
-        assert wrapper.tracker is tracker
-        assert wrapper.n == 0
-        assert wrapper.total == 0
-
-    def test_update_increments_n(self):
-        """Test update increments n counter."""
-        tracker = ProgressTracker(None)
-        wrapper = TqdmProgressWrapper(tracker)
-        
-        wrapper.update(10)
-        assert wrapper.n == 10
-        
-        wrapper.update(5)
-        assert wrapper.n == 15
-
-    def test_update_default_increment(self):
-        """Test update with default increment of 1."""
-        tracker = ProgressTracker(None)
-        wrapper = TqdmProgressWrapper(tracker)
-        
-        wrapper.update()
-        assert wrapper.n == 1
-
-    def test_update_calls_tracker(self):
-        """Test update calls tracker.update_progress."""
-        tracker = MagicMock(spec=ProgressTracker)
-        wrapper = TqdmProgressWrapper(tracker)
-        
-        wrapper.update(10)
-        tracker.update_progress.assert_called_once_with(10)
-
-    def test_close_calls_tracker_completion(self):
-        """Test close calls tracker.report_completion."""
-        tracker = MagicMock(spec=ProgressTracker)
-        wrapper = TqdmProgressWrapper(tracker)
-        
-        wrapper.close()
-        tracker.report_completion.assert_called_once()
-
-    def test_set_description_noop(self):
-        """Test set_description is a no-op."""
-        tracker = ProgressTracker(None)
-        wrapper = TqdmProgressWrapper(tracker)
-        
-        # Should not raise
-        wrapper.set_description("test description")
-        wrapper.set_description("")
-        wrapper.set_description(None)  # type: ignore
-
-    def test_context_manager(self):
-        """Test context manager protocol."""
-        tracker = MagicMock(spec=ProgressTracker)
-        wrapper = TqdmProgressWrapper(tracker)
-        
-        with wrapper as w:
-            assert w is wrapper
-        
-        tracker.report_completion.assert_called_once()
-
-    def test_context_manager_with_exception(self):
-        """Test context manager handles exceptions properly."""
-        tracker = MagicMock(spec=ProgressTracker)
-        wrapper = TqdmProgressWrapper(tracker)
-        
-        try:
-            with wrapper:
-                raise ValueError("Test exception")
-        except ValueError:
-            pass
-        
-        tracker.report_completion.assert_called_once()
 
 
 class TestIsDownloadInProgressExtended:
