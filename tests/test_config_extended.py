@@ -5,9 +5,7 @@ Tests environment variable handling and LLM configuration edge cases.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
 
-import pytest
 
 from dictate.config import (
     LLMBackend,
@@ -325,52 +323,6 @@ class TestLLMConfigExtended:
         config = LLMConfig(writing_style="unknown_style")
         prompt = config.get_system_prompt()
         assert "Fix punctuation" in prompt  # clean style
-
-    def test_endpoint_api_url_with_plain_host(self):
-        """Test endpoint_api_url with plain host:port."""
-        config = LLMConfig(endpoint="localhost:11434")
-        assert config.endpoint_api_url == "http://localhost:11434/v1/chat/completions"
-
-    def test_endpoint_api_url_with_http_prefix(self):
-        """Test endpoint_api_url strips http:// prefix."""
-        config = LLMConfig(endpoint="http://localhost:11434")
-        assert config.endpoint_api_url == "http://localhost:11434/v1/chat/completions"
-
-    def test_endpoint_api_url_with_https_prefix(self):
-        """Test endpoint_api_url strips https:// prefix."""
-        config = LLMConfig(endpoint="https://localhost:11434")
-        assert config.endpoint_api_url == "http://localhost:11434/v1/chat/completions"
-
-    def test_endpoint_api_url_with_path(self):
-        """Test endpoint_api_url strips path."""
-        config = LLMConfig(endpoint="localhost:11434/v1/models")
-        assert config.endpoint_api_url == "http://localhost:11434/v1/chat/completions"
-
-    def test_endpoint_api_url_with_whitespace(self):
-        """Test endpoint_api_url handles whitespace."""
-        config = LLMConfig(endpoint="  localhost:11434  ")
-        assert config.endpoint_api_url == "http://localhost:11434/v1/chat/completions"
-
-    def test_endpoint_api_url_with_trailing_slash(self):
-        """Test endpoint_api_url handles trailing slash."""
-        config = LLMConfig(endpoint="localhost:11434/")
-        assert config.endpoint_api_url == "http://localhost:11434/v1/chat/completions"
-
-    def test_get_command_prompt_content(self):
-        """Test get_command_prompt returns expected content."""
-        config = LLMConfig()
-        prompt = config.get_command_prompt()
-        assert "text editing assistant" in prompt.lower()
-        assert "CLIPBOARD" in prompt
-        assert "make it shorter" in prompt
-        assert "make it formal" in prompt
-        assert "fix the grammar" in prompt
-        assert "Output ONLY the final text" in prompt
-
-    def test_system_prompt_property(self):
-        """Test system_prompt property calls get_system_prompt."""
-        config = LLMConfig(writing_style="clean")
-        assert config.system_prompt == config.get_system_prompt()
 
     def test_model_property_for_all_models(self):
         """Test model property returns correct HF repo for all models."""

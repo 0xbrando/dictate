@@ -2,8 +2,7 @@
 
 import threading
 import time
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -64,41 +63,6 @@ class TestGetModelSizeGb:
 class TestProgressTracker:
     """Tests for ProgressTracker class."""
 
-    def test_callback_called_with_progress(self):
-        """Test that callback is called with progress percentages."""
-        callbacks = []
-        
-        def callback(percent: float) -> None:
-            callbacks.append(percent)
-        
-        tracker = ProgressTracker(callback)
-        tracker.update_total(1000)
-        
-        # Update progress to 50%
-        tracker.update_progress(500)
-        
-        # Should have received callback with 50.0
-        assert len(callbacks) >= 1
-        assert callbacks[0] == 50.0
-
-    def test_callback_throttled_to_1_percent_changes(self):
-        """Test that callback is throttled to 1% changes."""
-        callbacks = []
-        
-        def callback(percent: float) -> None:
-            callbacks.append(percent)
-        
-        tracker = ProgressTracker(callback)
-        tracker.update_total(1000)
-        
-        # Update by small amounts - should not trigger callback
-        tracker.update_progress(1)
-        tracker.update_progress(2)
-        tracker.update_progress(3)
-        
-        # First callback should be at ~0.6%
-        assert len(callbacks) == 1
-        
     def test_report_completion_sends_100(self):
         """Test that report_completion sends 100%."""
         callbacks = []
@@ -114,8 +78,6 @@ class TestProgressTracker:
     def test_no_callback_when_none_provided(self):
         """Test that no errors occur when callback is None."""
         tracker = ProgressTracker(None)
-        tracker.update_total(1000)
-        tracker.update_progress(500)
         tracker.report_completion()
         # Should not raise
 

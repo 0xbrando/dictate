@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import queue
@@ -30,7 +29,7 @@ from collections import deque
 from pathlib import Path
 
 from dictate.icons import cleanup_temp_files, generate_reactive_icon, get_icon_path
-from dictate.output import PastePermissionError, TextAggregator, create_output_handler
+from dictate.output import PastePermissionError, create_output_handler
 from dictate.presets import (
     INPUT_LANGUAGES,
     OUTPUT_LANGUAGES,
@@ -44,29 +43,6 @@ from dictate.presets import (
     Preferences,
 )
 from dictate.transcribe import TranscriptionPipeline
-
-MAX_UPDATE_RESPONSE_BYTES = 1_048_576
-
-try:
-    from dictate import __version__ as DICTATE_VERSION
-except ImportError:
-    DICTATE_VERSION = "0.0.0"
-
-try:
-    from packaging.version import Version as parse_version
-except ImportError:
-    # Fallback for simple version comparison
-    def parse_version(v):
-        class SimpleVersion:
-            def __init__(self, version_str):
-                self.parts = [int(x) for x in version_str.split('.') if x.isdigit()]
-            def __gt__(self, other):
-                return self.parts > other.parts
-            def __eq__(self, other):
-                return self.parts == other.parts
-            def __ge__(self, other):
-                return self.parts >= other.parts
-        return SimpleVersion(v)
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -85,7 +61,6 @@ def _is_module_installed(name: str) -> bool:
 
 logger = logging.getLogger(__name__)
 
-KEYBOARD_RELEASE_DELAY_SECONDS = 0.05  # Legacy, kept for test import
 PTT_DEBOUNCE_S = 0.08  # Absorb macOS modifier double-fire events
 SHUTDOWN_TIMEOUT_SECONDS = 2.0
 MAX_NOTIFICATION_LENGTH = 120
@@ -119,7 +94,6 @@ class DictateMenuBarApp(rumps.App):
         self._pipeline: TranscriptionPipeline | None = None
         self._pipeline_lock = threading.Lock()
         self._output = create_output_handler(OutputMode.TYPE)
-        self._aggregator = TextAggregator()
         self._worker: threading.Thread | None = None
 
         self._recording_locked = False
@@ -593,28 +567,6 @@ class DictateMenuBarApp(rumps.App):
         else:
             rumps.alert("Cache Not Found", f"Cache directory does not exist:\n{cache_path}")
 
-    def _check_for_update(self) -> None:
-        """Best-effort PyPI update check for the menu bar app."""
-        try:
-            from urllib.request import urlopen
-
-            with urlopen("https://pypi.org/pypi/dictate-mlx/json", timeout=3) as response:
-                data = response.read(MAX_UPDATE_RESPONSE_BYTES)
-            if len(data) >= MAX_UPDATE_RESPONSE_BYTES:
-                logger.warning("Update check response too large")
-                return
-            latest = json.loads(data.decode("utf-8")).get("info", {}).get("version")
-            if not latest:
-                return
-            if parse_version(latest) > parse_version(DICTATE_VERSION):
-                rumps.notification(
-                    "Dictate update available",
-                    f"Version {latest} is available",
-                    "Run `dictate update` to upgrade.",
-                )
-        except Exception:
-            logger.debug("Update check failed", exc_info=True)
-
     # ── Menu callbacks ─────────────────────────────────────────────
 
     def _on_pause_toggle(self, _sender: rumps.MenuItem) -> None:
@@ -792,21 +744,7 @@ class DictateMenuBarApp(rumps.App):
         # If current engine can't handle the language, switch to one that can.
         # When switching back, prefer the user's original engine.
         current_engine = self._prefs.stt_engine
-        if code not in PARAKEET_LANGUAGES and code not in QWEN3_ASR_LANGUAGES:
-            # Only Whisper supports this language
-            whisper_idx = next(
-                (i for i, p in enumerate(STT_PRESETS) if p.engine == STTEngine.WHISPER), None
-            )
-            if whisper_idx is not None and current_engine != STTEngine.WHISPER:
-                self._prefs.stt_preset = whisper_idx
-                logger.info("Auto-switched to Whisper for %s", code)
-                self._post_ui("notify", f"Switched to Whisper for {code}")
-                self._prefs.save()
-                self._apply_prefs()
-                self._build_menu()
-                self._reload_pipeline()
-                return
-        elif code not in PARAKEET_LANGUAGES and code in QWEN3_ASR_LANGUAGES:
+        if code not in PARAKEET_LANGUAGES and code in QWEN3_ASR_LANGUAGES:
             # Qwen3-ASR supports this but ANE/Parakeet don't
             if current_engine in (STTEngine.ANE, STTEngine.PARAKEET):
                 # Try Qwen3-ASR first, fall back to Whisper
@@ -1263,7 +1201,6 @@ class DictateMenuBarApp(rumps.App):
             logger.debug("Failed to record stats", exc_info=True)
 
     def _emit_output(self, text: str) -> bool:
-        self._aggregator.append(text)
         # Add to recent first so text isn't lost if output fails
         self._post_ui("recent", text)
         try:

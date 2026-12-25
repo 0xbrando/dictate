@@ -86,31 +86,6 @@ class TyperOutput(OutputHandler):
             raise
 
 
-MAX_AGGREGATED_CHARS = 50_000
-
-
-class TextAggregator:
-    def __init__(self) -> None:
-        self._full_text = ""
-
-    @property
-    def full_text(self) -> str:
-        return self._full_text
-
-    def append(self, text: str) -> str:
-        text = text.strip()
-        if self._full_text:
-            self._full_text = self._full_text.rstrip() + "\n" + text
-        else:
-            self._full_text = text
-        if len(self._full_text) > MAX_AGGREGATED_CHARS:
-            self._full_text = self._full_text[-MAX_AGGREGATED_CHARS:]
-        return self._full_text
-
-    def clear(self) -> None:
-        self._full_text = ""
-
-
 def create_output_handler(mode: "OutputMode") -> OutputHandler:
     from dictate.config import OutputMode
 

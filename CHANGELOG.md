@@ -7,6 +7,10 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- Dictate no longer keeps a hidden copy of recent dictation in memory. **Recent** is the
+  only list, and **Clear Recent** empties it.
+
 ## [2.5.5] - 2026-12-25
 
 ### Fixed

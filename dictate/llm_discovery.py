@@ -165,18 +165,3 @@ def _clean_model_name(raw: str) -> str:
     # Dashes/underscores to spaces, title case
     name = name.replace("-", " ").replace("_", " ")
     return name.strip()
-
-
-def get_display_name(endpoint: str | None = None) -> str:
-    """Get a human-readable display name for the LLM at the endpoint.
-
-    Returns:
-        String like "Qwen3 Coder Next" or
-        "No local model found" if nothing is running.
-    """
-    result = discover_llm(endpoint)
-
-    if not result.is_available:
-        return "No local model found"
-
-    return _clean_model_name(result.name)

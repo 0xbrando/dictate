@@ -2,13 +2,10 @@
 
 Generates monochrome waveform PNGs at 36x36 pixels / 144 DPI so macOS
 renders them as crisp 18x18-point template images on Retina displays.
-
-Includes 8 animation frames for a rippling waveform during recording.
 """
 
 from __future__ import annotations
 
-import math
 import os
 import struct
 import tempfile
@@ -24,11 +21,6 @@ _BAR_GAP = 3
 
 # Static idle waveform
 _IDLE_HEIGHTS = [9, 15, 20, 14, 8]
-
-# Animation: 8 frames generated from a sine wave that ripples across bars
-_N_ANIM_FRAMES = 8
-_BASE_ACTIVE = [15, 21, 26, 20, 14]
-_ANIM_AMPLITUDE = 5
 
 
 def _make_waveform_grid(
@@ -60,21 +52,6 @@ def _make_waveform_grid(
                         grid[r][c] = "X"
 
     return ["".join(row) for row in grid]
-
-
-def _make_anim_frames() -> dict[str, list[str]]:
-    """Generate animation frames using a sine wave that ripples across bars."""
-    frames: dict[str, list[str]] = {}
-    for f in range(_N_ANIM_FRAMES):
-        t = f * 2 * math.pi / _N_ANIM_FRAMES
-        heights = []
-        for b in range(5):
-            phase = b * 2 * math.pi / 5
-            offset = math.sin(t + phase) * _ANIM_AMPLITUDE
-            h = max(4, min(30, int(_BASE_ACTIVE[b] + offset)))
-            heights.append(h)
-        frames[f"anim_{f}"] = _make_waveform_grid(heights)
-    return frames
 
 
 def _chunk(chunk_type: bytes, data: bytes) -> bytes:
@@ -110,11 +87,8 @@ def _grid_to_png(grid: list[str]) -> bytes:
     return sig + ihdr + phys + idat + iend
 
 
-N_ANIM_FRAMES = _N_ANIM_FRAMES
-
 _GRIDS: dict[str, list[str]] = {
     "idle": _make_waveform_grid(_IDLE_HEIGHTS),
-    **_make_anim_frames(),
 }
 
 _icon_cache: dict[str, str] = {}

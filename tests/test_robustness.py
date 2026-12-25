@@ -2,86 +2,10 @@
 
 from __future__ import annotations
 
-import queue
-import threading
-import time
-from collections import deque
-from unittest.mock import MagicMock, patch, PropertyMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
-
-
-# ── Pipeline lock tests ────────────────────────────────────────
-
-
-class TestPipelineLock:
-    """Verify pipeline access is thread-safe."""
-
-    def _make_app(self):
-        """Create a minimal DictateMenuBarApp mock with the real lock."""
-        app = MagicMock()
-        app._pipeline = None
-        app._pipeline_lock = threading.Lock()
-        app._reload_in_progress = False
-        app._ui_queue = queue.Queue()
-        app._stop_event = threading.Event()
-        app._work_queue = queue.Queue()
-        return app
-
-    def test_pipeline_lock_exists(self):
-        """Pipeline lock should be a threading.Lock."""
-        app = self._make_app()
-        assert isinstance(app._pipeline_lock, type(threading.Lock()))
-
-    def test_reload_in_progress_flag(self):
-        """Reload flag prevents concurrent reloads."""
-        app = self._make_app()
-        assert app._reload_in_progress is False
-        app._reload_in_progress = True
-        assert app._reload_in_progress is True
-
-    def test_pipeline_access_under_lock(self):
-        """Pipeline reference should be accessed atomically."""
-        app = self._make_app()
-        mock_pipeline = MagicMock()
-
-        with app._pipeline_lock:
-            app._pipeline = mock_pipeline
-
-        with app._pipeline_lock:
-            p = app._pipeline
-
-        assert p is mock_pipeline
-
-    def test_concurrent_lock_access(self):
-        """Multiple threads accessing pipeline through lock should not corrupt."""
-        app = self._make_app()
-        results = []
-        barrier = threading.Barrier(3)
-
-        def reader(thread_id):
-            barrier.wait()
-            for _ in range(100):
-                with app._pipeline_lock:
-                    val = app._pipeline
-                results.append((thread_id, val))
-
-        def writer():
-            barrier.wait()
-            for i in range(100):
-                with app._pipeline_lock:
-                    app._pipeline = i
-
-        t1 = threading.Thread(target=reader, args=(1,))
-        t2 = threading.Thread(target=reader, args=(2,))
-        tw = threading.Thread(target=writer)
-        t1.start(); t2.start(); tw.start()
-        t1.join(); t2.join(); tw.join()
-
-        # All reads should have gotten a valid value (None or int)
-        for tid, val in results:
-            assert val is None or isinstance(val, int)
 
 
 # ── Audio finalize_chunk lock tests ─────────────────────────────
@@ -92,7 +16,7 @@ class TestFinalizeChunkThreadSafety:
 
     def test_finalize_chunk_clears_under_lock(self):
         """After finalize, current_chunk should be empty."""
-        from dictate.audio import AudioCapture, VADState
+        from dictate.audio import AudioCapture
 
         chunks_received = []
 
@@ -214,62 +138,3 @@ class TestWhisperImportError:
         with patch.dict(sys.modules, {"mlx_whisper": None}):
             with pytest.raises(ImportError, match="mlx-whisper"):
                 transcriber.load_model()
-
-
-# ── Reload guard tests ──────────────────────────────────────────
-
-
-class TestReloadGuard:
-    """Verify the reload-in-progress guard prevents concurrent reloads."""
-
-    def test_flag_blocks_second_reload(self):
-        """Setting reload_in_progress should prevent a second call."""
-        state = {"reload_count": 0}
-
-        def mock_reload(self_ref):
-            if self_ref._reload_in_progress:
-                return
-            self_ref._reload_in_progress = True
-            try:
-                state["reload_count"] += 1
-                time.sleep(0.05)
-            finally:
-                self_ref._reload_in_progress = False
-
-        class FakeApp:
-            _reload_in_progress = False
-
-        app = FakeApp()
-
-        t1 = threading.Thread(target=mock_reload, args=(app,))
-        t2 = threading.Thread(target=mock_reload, args=(app,))
-
-        t1.start()
-        time.sleep(0.01)  # Let t1 acquire first
-        t2.start()
-
-        t1.join()
-        t2.join()
-
-        # Second reload should have been skipped (or at most 2 if timing was tight)
-        assert state["reload_count"] <= 2
-
-
-# ── Process chunk with None pipeline ────────────────────────────
-
-
-class TestProcessChunkNullPipeline:
-    """Verify _process_chunk handles None pipeline gracefully."""
-
-    def test_none_pipeline_returns_immediately(self):
-        """When pipeline is None, process_chunk should be a no-op."""
-        from dictate.menubar import DictateMenuBarApp
-
-        # We can't easily instantiate the real app, so test the logic pattern
-        pipeline_lock = threading.Lock()
-        pipeline = None
-
-        with pipeline_lock:
-            p = pipeline
-
-        assert p is None  # Would return early in the real code

@@ -4,15 +4,12 @@ Strategy: Mock rumps + macOS deps heavily, test logic paths.
 Coverage target: menubar.py from 12% to 40%+.
 """
 
-import json
-import logging
 import queue
 import sys
 import threading
-import time
 from collections import deque
 from pathlib import Path
-from unittest.mock import MagicMock, PropertyMock, call, patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -77,17 +74,12 @@ sys.modules["rumps"] = _mock_rumps
 
 # Now safe to import
 from dictate.menubar import (
-    BAR_WEIGHTS,
     DictateMenuBarApp,
-    KEYBOARD_RELEASE_DELAY_SECONDS,
     MAX_NOTIFICATION_LENGTH,
     MAX_RECENT_ITEMS,
     MIN_BAR_H,
     MAX_BAR_H,
-    RECENT_MENU_TRUNCATE,
-    RMS_REFERENCE,
     SHUTDOWN_TIMEOUT_SECONDS,
-    UI_POLL_INTERVAL_SECONDS,
 )
 
 
@@ -104,7 +96,6 @@ def mock_app():
         patch("dictate.menubar.is_model_cached", return_value=True),
         patch("dictate.menubar.get_icon_path", return_value="/tmp/fake.png"),
         patch("dictate.menubar.create_output_handler") as MockOutput,
-        patch("dictate.menubar.TextAggregator") as MockAgg,
     ):
         prefs = MockPrefs.load.return_value
         prefs.llm_model = MagicMock()
@@ -142,55 +133,6 @@ def mock_app():
         app._prefs = prefs
         app._config = config
         yield app
-
-
-# ── Constants ──────────────────────────────────────────────────────
-
-
-class TestConstants:
-    def test_bar_weights_length(self):
-        assert len(BAR_WEIGHTS) == 5
-
-    def test_rms_reference_positive(self):
-        assert RMS_REFERENCE > 0
-
-    def test_min_bar_less_than_max(self):
-        assert MIN_BAR_H < MAX_BAR_H
-
-    def test_recent_truncate_positive(self):
-        assert RECENT_MENU_TRUNCATE > 0
-
-    def test_max_recent_positive(self):
-        assert MAX_RECENT_ITEMS > 0
-
-    def test_max_notification_length(self):
-        assert MAX_NOTIFICATION_LENGTH > 0
-
-
-# ── SimpleVersion fallback (parse_version) ─────────────────────────
-
-
-class TestSimpleVersion:
-    """Test the fallback parse_version when packaging is not installed."""
-
-    def test_import_fallback(self):
-        """The fallback SimpleVersion should parse dotted version strings."""
-        # Import the fallback directly if packaging is available, we can still test the class
-        # by constructing it manually
-        try:
-            from packaging.version import Version
-
-            # packaging is available, so the fallback isn't used
-            # But we can test the logic pattern
-            assert Version("2.0.0") > Version("1.0.0")
-            assert Version("1.0.0") == Version("1.0.0")
-        except ImportError:
-            from dictate.menubar import parse_version
-
-            v1 = parse_version("1.0.0")
-            v2 = parse_version("2.0.0")
-            assert v2 > v1
-            assert v1 == parse_version("1.0.0")
 
 
 # ── _post_ui ───────────────────────────────────────────────────────
@@ -543,15 +485,12 @@ class TestProcessChunk:
 class TestEmitOutput:
     def test_normal_output(self, mock_app):
         mock_app._output = MagicMock()
-        mock_app._aggregator = MagicMock()
         mock_app._emit_output("Hello")
-        mock_app._aggregator.append.assert_called_once_with("Hello")
         mock_app._output.output.assert_called_once_with("Hello")
 
     def test_output_failure(self, mock_app):
         mock_app._output = MagicMock()
         mock_app._output.output.side_effect = Exception("output fail")
-        mock_app._aggregator = MagicMock()
         mock_app._emit_output("Hello")
         # Should post error status
         found_error = False
@@ -655,7 +594,6 @@ class TestLaunchAtLogin:
             assert mock_app._is_launch_at_login() is True
 
     def test_enable_launch_at_login(self, mock_app):
-        import plistlib
 
         mock_path = MagicMock()
         mock_path.parent.mkdir = MagicMock()
@@ -812,26 +750,6 @@ class TestOnQuit:
             mock_exit.assert_called_once_with(0)
 
 
-# ── _worker_loop ──────────────────────────────────────────────────
-
-
-class TestWorkerLoop:
-    def test_processes_chunks_until_stop(self, mock_app):
-        mock_app._pipeline = MagicMock()
-        mock_app._pipeline.process.return_value = ""
-        mock_app._pipeline.last_cleanup_failed = False
-        mock_app._work_queue.put(np.zeros(100, dtype=np.int16))
-        mock_app._stop_event.set()  # Will stop after processing one chunk
-        mock_app._worker_loop()
-
-    def test_skips_empty_audio(self, mock_app):
-        mock_app._pipeline = MagicMock()
-        mock_app._work_queue.put(np.zeros(0, dtype=np.int16))
-        mock_app._stop_event.set()
-        mock_app._worker_loop()
-        mock_app._pipeline.process.assert_not_called()
-
-
 # ── _get_api_preset_label ─────────────────────────────────────────
 
 
@@ -887,50 +805,6 @@ class TestDictionary:
             mock_save.assert_not_called()
 
 
-# ── _check_for_update ──────────────────────────────────────────────
-
-
-class TestCheckForUpdate:
-    @patch("dictate.menubar.time.sleep")
-    def test_no_update_available(self, mock_sleep, mock_app):
-        from dictate import __version__
-
-        fake_response = json.dumps({"info": {"version": __version__}}).encode()
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = fake_response
-        mock_resp.__enter__ = MagicMock(return_value=mock_resp)
-        mock_resp.__exit__ = MagicMock(return_value=False)
-
-        with patch("dictate.menubar.urlopen", return_value=mock_resp, create=True):
-            try:
-                # urlopen might not be directly importable since it's imported inside the method
-                mock_app._check_for_update()
-            except (ImportError, NameError, AttributeError):
-                pass  # Method imports internally
-
-    @patch("dictate.menubar.time.sleep")
-    def test_update_available(self, mock_sleep, mock_app):
-        fake_response = json.dumps({"info": {"version": "99.0.0"}}).encode()
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = fake_response
-        mock_resp.__enter__ = MagicMock(return_value=mock_resp)
-        mock_resp.__exit__ = MagicMock(return_value=False)
-
-        with patch("urllib.request.urlopen", return_value=mock_resp):
-            try:
-                mock_app._check_for_update()
-            except (ImportError, NameError, AttributeError):
-                pass
-
-    @patch("dictate.menubar.time.sleep")
-    def test_network_error_silent(self, mock_sleep, mock_app):
-        with patch("urllib.request.urlopen", side_effect=Exception("no internet")):
-            try:
-                mock_app._check_for_update()  # Should not raise
-            except (ImportError, NameError, AttributeError):
-                pass
-
-
 # ── _on_open_cache_folder ──────────────────────────────────────────
 
 
@@ -962,44 +836,6 @@ class TestCleanupIconTempFiles:
             DictateMenuBarApp._cleanup_icon_temp_files()  # Should not raise
 
 
-# ── Round 2: Expanded coverage ─────────────────────────────────────
-
-
-class TestSimpleVersionFallback:
-    """Test the parse_version fallback SimpleVersion class (lines 48-60)."""
-
-    def test_simple_version_gt(self):
-        """SimpleVersion greater-than comparison."""
-        from dictate.menubar import parse_version
-
-        v1 = parse_version("2.0.0")
-        v2 = parse_version("1.0.0")
-        assert v1 > v2
-
-    def test_simple_version_eq(self):
-        from dictate.menubar import parse_version
-
-        v1 = parse_version("1.2.3")
-        v2 = parse_version("1.2.3")
-        assert v1 == v2
-
-    def test_simple_version_ge(self):
-        from dictate.menubar import parse_version
-
-        v1 = parse_version("1.2.3")
-        v2 = parse_version("1.2.3")
-        assert v1 >= v2
-        v3 = parse_version("2.0.0")
-        assert v3 >= v1
-
-    def test_simple_version_not_gt(self):
-        from dictate.menubar import parse_version
-
-        v1 = parse_version("1.0.0")
-        v2 = parse_version("2.0.0")
-        assert not (v1 > v2)
-
-
 class TestInitDownloadStatus:
     """Test __init__ when models are NOT cached (lines 116-118)."""
 
@@ -1012,7 +848,6 @@ class TestInitDownloadStatus:
             patch("dictate.menubar.is_model_cached", return_value=False),
             patch("dictate.menubar.get_icon_path", return_value="/tmp/fake.png"),
             patch("dictate.menubar.create_output_handler"),
-            patch("dictate.menubar.TextAggregator"),
         ):
             prefs = MockPrefs.load.return_value
             prefs.llm_model = MagicMock()
@@ -1154,7 +989,9 @@ class TestOnDeleteModel:
         sender._preset_label = "Test"
         sender._hf_repo = ""
         sender._size = ""
-        mock_app._on_delete_model(sender)
+        with patch("dictate.menubar.delete_cached_model") as delete:
+            mock_app._on_delete_model(sender)
+        delete.assert_not_called()
 
     def test_delete_model_cancelled(self, mock_app):
         sender = _MockMenuItem()
@@ -1162,7 +999,9 @@ class TestOnDeleteModel:
         sender._hf_repo = "mlx-community/test-model"
         sender._size = "1.5 GB"
         _mock_rumps.alert = MagicMock(return_value=0)
-        mock_app._on_delete_model(sender)
+        with patch("dictate.menubar.delete_cached_model") as delete:
+            mock_app._on_delete_model(sender)
+        delete.assert_not_called()
 
     def test_delete_model_confirmed_success(self, mock_app):
         sender = _MockMenuItem()
@@ -1170,8 +1009,10 @@ class TestOnDeleteModel:
         sender._hf_repo = "mlx-community/test-model"
         sender._size = "1.5 GB"
         _mock_rumps.alert = MagicMock(return_value=1)
-        with patch("dictate.menubar.delete_cached_model", return_value=True):
+        with patch("dictate.menubar.delete_cached_model", return_value=True) as delete:
             mock_app._on_delete_model(sender)
+        delete.assert_called_once_with("mlx-community/test-model")
+        assert ("notify", "Deleted Standard") in list(mock_app._ui_queue.queue)
 
     def test_delete_model_confirmed_failure(self, mock_app):
         sender = _MockMenuItem()
@@ -1181,26 +1022,7 @@ class TestOnDeleteModel:
         _mock_rumps.alert = MagicMock(return_value=1)
         with patch("dictate.menubar.delete_cached_model", return_value=False):
             mock_app._on_delete_model(sender)
-
-    def test_delete_active_switches_preset(self, mock_app):
-        from dictate.presets import QUALITY_PRESETS
-
-        sender = _MockMenuItem()
-        sender._preset_label = "Standard"
-        sender._hf_repo = "mlx-community/test-model"
-        sender._size = "1.5 GB"
-
-        mock_app._prefs.quality_preset = 0
-        if QUALITY_PRESETS:
-            sender._hf_repo = QUALITY_PRESETS[0].llm_model.hf_repo
-
-        _mock_rumps.alert = MagicMock(return_value=1)
-        with (
-            patch("dictate.menubar.delete_cached_model", return_value=True),
-            patch("dictate.menubar.is_model_cached", return_value=False),
-        ):
-            mock_app._reload_pipeline = MagicMock()
-            mock_app._on_delete_model(sender)
+        _mock_rumps.alert.assert_called_with("Error", "Failed to delete Standard")
 
 
 class TestOnEndpointCustom:
@@ -1304,25 +1126,6 @@ class TestSetLaunchAtLogin:
     def test_disable_no_plist(self, mock_app):
         with patch.object(Path, "exists", return_value=False):
             mock_app._set_launch_at_login(False)
-
-
-class TestReloadPipeline:
-    """Test _reload_pipeline (lines 866-885)."""
-
-    def test_success(self, mock_app):
-        mock_pipeline = MagicMock()
-        with patch("dictate.menubar.TranscriptionPipeline", return_value=mock_pipeline):
-            mock_app._reload_pipeline()
-            import time
-
-            time.sleep(0.3)
-
-    def test_failure(self, mock_app):
-        with patch("dictate.menubar.TranscriptionPipeline", side_effect=RuntimeError("fail")):
-            mock_app._reload_pipeline()
-            import time
-
-            time.sleep(0.3)
 
 
 class TestInitPipeline:
@@ -1610,10 +1413,10 @@ class TestStartModelDownloadR2:
         from dictate.presets import QUALITY_PRESETS
 
         if QUALITY_PRESETS:
-            mock_app._start_model_download(0, "mlx-community/test")
-            assert "mlx-community/test" in mock_app._active_downloads
-            if "mlx-community/test" in mock_app._active_downloads:
-                mock_app._active_downloads["mlx-community/test"].join(timeout=0.5)
+            with patch("dictate.menubar.threading.Thread") as thread:
+                mock_app._start_model_download(0, "mlx-community/test")
+            assert mock_app._active_downloads["mlx-community/test"] is thread.return_value
+            thread.return_value.start.assert_called_once()
 
     def test_download_failure(self, mock_app):
         from dictate.presets import QUALITY_PRESETS
@@ -1663,7 +1466,6 @@ class TestStartAppR2:
     def test_starts_threads(self, mock_app):
         mock_app._init_pipeline = MagicMock()
         mock_app._start_keyboard_listener = MagicMock()
-        mock_app._check_for_update = MagicMock()
         mock_app.run = MagicMock()
         with patch("threading.Thread") as MT:
             mt = MagicMock()
@@ -1700,50 +1502,6 @@ class TestSoundSelectPreviewR2:
             with patch("dictate.menubar.play_tone") as mp:
                 mock_app._on_sound_select(sender)
                 mp.assert_not_called()
-
-
-# ── Round 4: Cover remaining uncovered lines ───────────────────────
-
-
-class TestSimpleVersionFallbackR4:
-    """Test SimpleVersion fallback when packaging is not installed (lines 48-60)."""
-
-    def test_simple_version_parsing(self):
-        """Test parse_version works with the imported version class."""
-        # Test parse_version directly from the already imported module
-        from dictate.menubar import parse_version
-
-        v1 = parse_version("1.0.0")
-        v2 = parse_version("2.0.0")
-        v3 = parse_version("1.5.0")
-        v4 = parse_version("1.0.0")
-
-        # Test all comparison operations
-        assert v2 > v1
-        assert v3 > v1
-        assert v1 == v4
-        assert v2 >= v1
-        assert v1 >= v4
-        assert not (v1 > v2)
-        assert not (v1 > v1)
-
-    def test_simple_version_fallback_by_inspection(self):
-        """Test that SimpleVersion class exists and has correct methods."""
-        from dictate import menubar
-
-        # Check if we're using the fallback SimpleVersion by inspecting the module
-        # If packaging.Version was imported, it won't have __name__ set to SimpleVersion
-        parse_version_func = menubar.parse_version
-
-        # Test that it works correctly for version comparisons
-        current = parse_version_func("1.0.0")
-        newer = parse_version_func("2.0.0")
-        same = parse_version_func("1.0.0")
-
-        assert newer > current
-        assert current == same
-        assert current >= same
-        assert not current > same
 
 
 class TestParakeetPresetR4:
@@ -2174,72 +1932,6 @@ class TestShutdownR4:
             mock_app.shutdown()
 
         mock_app._listener.stop.assert_called_once()
-
-
-class TestCheckForUpdateR4:
-    """Test update check edge cases (lines 1094, 1100, 1113)."""
-
-    @patch("dictate.menubar.time.sleep")
-    def test_update_check_large_response(self, mock_sleep, mock_app):
-        """Test early return when response >= MAX_RESPONSE_BYTES (line 1094)."""
-        fake_data = b"x" * 1_048_576  # Exactly MAX_RESPONSE_BYTES
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = fake_data
-        mock_resp.__enter__ = MagicMock(return_value=mock_resp)
-        mock_resp.__exit__ = MagicMock(return_value=False)
-
-        with patch("urllib.request.urlopen", return_value=mock_resp):
-            mock_app._check_for_update()
-            # Should return early — response suspiciously large
-
-    @patch("dictate.menubar.time.sleep")
-    def test_update_check_invalid_version_format(self, mock_sleep, mock_app):
-        """Test early return when version format is invalid (line 1100)."""
-        fake_response = json.dumps({"info": {"version": "not-a-version"}}).encode()
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = fake_response
-        mock_resp.__enter__ = MagicMock(return_value=mock_resp)
-        mock_resp.__exit__ = MagicMock(return_value=False)
-
-        with patch("urllib.request.urlopen", return_value=mock_resp):
-            mock_app._check_for_update()
-            # Should return early due to invalid version format
-
-    @patch("dictate.menubar.time.sleep")
-    def test_update_check_newer_version_available(self, mock_sleep, mock_app):
-        """Test notification when newer version is available (line 1113)."""
-        fake_response = json.dumps({"info": {"version": "99.0.0"}}).encode()
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = fake_response
-        mock_resp.__enter__ = MagicMock(return_value=mock_resp)
-        mock_resp.__exit__ = MagicMock(return_value=False)
-
-        _mock_rumps.notification = MagicMock()
-
-        with patch("urllib.request.urlopen", return_value=mock_resp):
-            mock_app._check_for_update()
-
-        # Should have sent notification
-        _mock_rumps.notification.assert_called_once()
-        call_args = _mock_rumps.notification.call_args
-        assert "update available" in str(call_args).lower()
-
-    @patch("dictate.menubar.time.sleep")
-    def test_update_check_older_version(self, mock_sleep, mock_app):
-        """Test no notification when current version is newer."""
-        fake_response = json.dumps({"info": {"version": "0.1.0"}}).encode()
-        mock_resp = MagicMock()
-        mock_resp.read.return_value = fake_response
-        mock_resp.__enter__ = MagicMock(return_value=mock_resp)
-        mock_resp.__exit__ = MagicMock(return_value=False)
-
-        _mock_rumps.notification = MagicMock()
-
-        with patch("urllib.request.urlopen", return_value=mock_resp):
-            mock_app._check_for_update()
-
-        # Should NOT have sent notification since we're on newer version
-        _mock_rumps.notification.assert_not_called()
 
 
 class TestRecordStats:

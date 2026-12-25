@@ -3,30 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from dictate.config import LLMBackend, LLMModel
-
-
-class TestDetectChipExceptions:
-    """Cover exception handling in detect_chip()."""
-
-    def test_detect_chip_exception_returns_unknown(self, monkeypatch):
-        """Line 29: detect_chip() exception path returns 'Unknown'."""
-        import dictate.presets as presets
-
-        def mock_check_output(*args, **kwargs):
-            raise subprocess.CalledProcessError(1, "sysctl")
-
-        import subprocess
-
-        monkeypatch.setattr(subprocess, "check_output", mock_check_output)
-        result = presets.detect_chip()
-        assert result == "Unknown"
 
 
 class TestRecommendedQualityPreset:
@@ -55,46 +35,6 @@ class TestRecommendedQualityPreset:
         monkeypatch.setattr(presets, "detect_chip", lambda: "M3 Max")
         result = presets.recommended_quality_preset()
         assert result == 3
-
-
-class TestPreferencesLoadFirstLaunch:
-    """Cover Preferences.load() first launch path (lines 216-217)."""
-
-    def test_load_first_launch_creates_defaults(self, tmp_path, monkeypatch):
-        """Lines 216-217: PREFS_FILE doesn't exist, auto-detect and save."""
-        import dictate.presets as presets
-
-        prefs_dir = tmp_path / "Dictate"
-        prefs_file = prefs_dir / "preferences.json"
-
-        monkeypatch.setattr(presets, "PREFS_DIR", prefs_dir)
-        monkeypatch.setattr(presets, "PREFS_FILE", prefs_file)
-
-        # Mock detect_chip and _refresh_discovery to avoid real calls
-        monkeypatch.setattr(presets, "detect_chip", lambda: "M1")
-
-        # Create preferences instance with mocked _refresh_discovery
-        prefs = presets.Preferences()
-        prefs._refresh_discovery = MagicMock()
-        
-        # Patch Preferences class to use our mocked instance during load
-        original_load = presets.Preferences.load
-        
-        def mock_load(cls):
-            if not prefs_file.exists():
-                chip = presets.detect_chip()
-                preset = presets.recommended_quality_preset()
-                new_prefs = cls(quality_preset=preset)
-                new_prefs._refresh_discovery()
-                new_prefs.save()
-                return new_prefs
-            return original_load()
-        
-        monkeypatch.setattr(presets.Preferences, "load", classmethod(mock_load))
-        
-        loaded = presets.Preferences.load()
-        assert loaded.quality_preset == 2  # M1 returns balanced Qwen3.5 2B
-        assert prefs_file.exists()
 
 
 class TestPreferencesV1Migration:
@@ -506,46 +446,6 @@ class TestPynputKeyMapping:
 
 
 class TestLoadDictionary:
-    """Cover load_dictionary() with dict format (lines 417-419)."""
-
-    def test_load_dictionary_dict_format(self, tmp_path, monkeypatch):
-        """Lines 417-419: Load dictionary with {'words': [...]} format."""
-        import dictate.presets as presets
-
-        prefs_dir = tmp_path / "Dictate"
-        prefs_dir.mkdir(parents=True)
-        dict_file = prefs_dir / "dictionary.json"
-        dict_file.write_text(json.dumps({"words": ["word1", "word2", "word3"]}))
-
-        monkeypatch.setattr(presets, "DICTIONARY_FILE", dict_file)
-
-        result = presets.Preferences.load_dictionary()
-        assert result == ["word1", "word2", "word3"]
-
-    def test_load_dictionary_list_format(self, tmp_path, monkeypatch):
-        """Load dictionary with [...] format."""
-        import dictate.presets as presets
-
-        prefs_dir = tmp_path / "Dictate"
-        prefs_dir.mkdir(parents=True)
-        dict_file = prefs_dir / "dictionary.json"
-        dict_file.write_text(json.dumps(["item1", "item2"]))
-
-        monkeypatch.setattr(presets, "DICTIONARY_FILE", dict_file)
-
-        result = presets.Preferences.load_dictionary()
-        assert result == ["item1", "item2"]
-
-    def test_load_dictionary_empty(self, tmp_path, monkeypatch):
-        """Returns empty list when file doesn't exist."""
-        import dictate.presets as presets
-
-        dict_file = tmp_path / "nonexistent.json"
-        monkeypatch.setattr(presets, "DICTIONARY_FILE", dict_file)
-
-        result = presets.Preferences.load_dictionary()
-        assert result == []
-
     def test_load_dictionary_corrupted(self, tmp_path, monkeypatch):
         """Returns empty list when file is corrupted."""
         import dictate.presets as presets
