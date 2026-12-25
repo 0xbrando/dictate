@@ -9,8 +9,7 @@
   <a href="https://github.com/0xbrando/dictate/blob/main/LICENSE"><img src="https://img.shields.io/github/license/0xbrando/dictate" alt="License"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-black?logo=apple" alt="Platform">
   <img src="https://img.shields.io/badge/python-3.11%2B-blue?logo=python&logoColor=white" alt="Python">
-  <img src="https://img.shields.io/badge/tests-1061%20passing-brightgreen" alt="Tests">
-  <img src="https://img.shields.io/badge/coverage-98%25-brightgreen" alt="Coverage">
+  <a href="https://github.com/0xbrando/dictate/actions/workflows/checks.yml"><img src="https://github.com/0xbrando/dictate/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks"></a>
 </p>
 
 <p align="center">
@@ -49,16 +48,13 @@ python -m pip install --upgrade "dictate-mlx[qwen3-asr]"
 
 This is still local-only. No API key is required; the extra installs the MLX Qwen3-ASR runtime.
 
-Homebrew source install is available for users who prefer Brew. It builds the
-Swift ANE helper and installs the Python app into a Homebrew-managed virtualenv:
+Homebrew also works. It builds the Swift helper for the Neural Engine, so it needs
+Xcode 16 or later and macOS 14 or later:
 
 ```bash
 brew tap 0xbrando/dictate https://github.com/0xbrando/dictate
 brew install dictate
 ```
-
-The cask/DMG path is still planned; `pip install dictate-mlx` remains the
-simplest install path.
 
 <img src="assets/menubar-icon.png" alt="Dictate in the menu bar">
 
@@ -137,18 +133,18 @@ Toggle LLM cleanup off from the menu bar for raw transcription output.
 
 ### Real-Time Translation
 
-Speak in one language, get output in another. 12 languages supported: English, Spanish, French, German, Italian, Portuguese, Japanese, Korean, Chinese, Russian, Arabic, Hindi.
+Speak in one language, get output in another. 12 output languages: English, Polish, German, French, Spanish, Italian, Portuguese, Dutch, Japanese, Chinese, Korean and Russian.
 
 ### Quality Presets
 
-Dictate does not install every LLM up front. First run downloads the recommended default for your Mac; selecting another local Quality preset downloads that model once and reuses it forever. If you already run Ollama, LM Studio, vLLM, or another OpenAI-compatible localhost server, choose **Local API Server** to avoid loading a Dictate-managed cleanup model.
+Dictate does not install every LLM up front. First run downloads the recommended default for your Mac; selecting another local Quality preset downloads that model once and reuses it forever. If you already run a local LLM server, choose **Local API Server** to avoid loading a second model.
 
 | Preset | Speed | Size | Best for |
 |--------|-------|------|----------|
 | **Fast — Qwen2.5 1.5B** | varies | 950MB | Lowest RAM, quick cleanup |
 | **Balanced — Qwen3.5 2B** | varies | 1.3GB | Default for most Macs; newer small-model option |
 | **Quality — Qwen2.5 3B** | varies | 1.8GB | Larger alternative; compare on your dictation |
-| **Local API Server** | varies | 0 | Use your own localhost LLM server (LM Studio, Ollama, etc.) |
+| **Local API Server** | varies | 0 | Use [your own local LLM server](#local-api-server) |
 
 Clean phrases of up to 8 words can skip cleanup. The app picks a default model for your chip; compare presets on your own dictation.
 
@@ -171,7 +167,7 @@ See [the September 2026 audit](docs/audit-september2026.md) for measured results
 
 Everything accessible from the waveform icon:
 
-- **Writing Style** — Clean Up, Professional, Bullet Points
+- **Writing Style** — all eight styles above
 - **Quality** — Fast, Balanced, Quality, or localhost API server; missing models download when selected
 - **Input Device** — select microphone
 - **Recent** — last 10 transcriptions, click to re-paste
@@ -224,47 +220,27 @@ dictate-stt serve                    # Keep models warm for repeated requests
 
 ## Local API Server
 
-If you run a local LLM server, Dictate can use it instead of loading its own model — zero additional RAM:
+If you already run a local LLM server, Dictate can use it for cleanup instead of loading its own model:
 
 ```bash
-DICTATE_LLM_BACKEND=api DICTATE_LLM_API_URL=http://localhost:8005/v1/chat/completions dictate
+dictate config set quality api
+dictate config set llm_endpoint localhost:1234
 ```
 
-Works with any OpenAI-compatible server on your Mac: [vllm-mlx](https://github.com/vllm-project/vllm-mlx), [LM Studio](https://lmstudio.ai), [Ollama](https://ollama.com).
+Quit and reopen Dictate after changing settings from the terminal. You can also choose **Quality → API Server** and **LLM Endpoint** in the menu.
 
-The **API Server** preset is still local-first. Remote URLs are blocked unless you explicitly set `DICTATE_ALLOW_REMOTE_API=1`.
+The server needs an OpenAI-compatible `/v1/chat/completions` endpoint that answers requests for the model `default`, such as one that always serves the model it has loaded. Ollama looks models up by name, so cleanup is skipped there unless you have a model called `default`.
 
-### Cloud Policy
+### Remote servers
 
-Dictate does not need cloud services. Audio and text stay on your Mac by default.
-
-Cloud endpoints are intentionally opt-in only:
+Audio and text stay on your Mac by default, and Dictate ignores a remote address. To use one anyway, set the endpoint and start Dictate with this variable each time:
 
 ```bash
-DICTATE_ALLOW_REMOTE_API=1 DICTATE_LLM_API_URL=https://example.com/v1/chat/completions dictate
+dictate config set llm_endpoint https://example.com
+DICTATE_ALLOW_REMOTE_API=1 dictate
 ```
 
-Do not enable this unless you understand that cleaned-up text may leave your machine. Speech recognition remains local unless you replace Dictate's STT pipeline yourself.
-
-## Environment Variables
-
-<details>
-<summary><b>All environment variables</b></summary>
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `DICTATE_AUDIO_DEVICE` | Microphone device index | System default |
-| `DICTATE_OUTPUT_MODE` | `type` or `clipboard` | `type` |
-| `DICTATE_STT_ENGINE` | `ane`, `qwen3-asr`, `parakeet`, or `whisper` | `ane` |
-| `DICTATE_INPUT_LANGUAGE` | `auto`, `en`, `ja`, `ko`, etc. | `auto` |
-| `DICTATE_OUTPUT_LANGUAGE` | Translation target (`auto` = same) | `auto` |
-| `DICTATE_LLM_CLEANUP` | Enable LLM text cleanup | `true` |
-| `DICTATE_LLM_MODEL` | `qwen2.5-1.5b`, `qwen3.5-2b`, `qwen-3b` | `qwen3.5-2b` |
-| `DICTATE_LLM_BACKEND` | `local` or `api` | `local` |
-| `DICTATE_LLM_API_URL` | OpenAI-compatible endpoint | `http://localhost:8005/v1/chat/completions` |
-| `DICTATE_ALLOW_REMOTE_API` | Allow non-localhost API URLs | unset |
-
-</details>
+Your dictated text then leaves your Mac. Speech recognition stays local.
 
 ## Agent Integration
 

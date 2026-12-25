@@ -7,6 +7,44 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.5.5] - 2026-12-25
+
+### Fixed
+- Pausing after you spoke could freeze recording, push-to-talk and Quit until you
+  force-quit Dictate.
+- Long dictation no longer loses its ending. If a cleanup model stops partway, your
+  words are typed as spoken and the menu says cleanup was skipped.
+- "Sure," and "Of course," stay when you said them first, and still go when the
+  cleanup model added them.
+- A cleanup model that cannot load no longer stops dictation. Your words are typed
+  without cleanup, and the menu says so.
+- Whisper keeps working while another speech engine loads.
+- If the Neural Engine helper crashes, Dictate restarts it and tries the same
+  recording once more. If that fails too, the menu shows an error.
+
+### Changed
+- `mlx-lm` 0.20.4 or later is now required.
+- The README no longer lists `DICTATE_` variables that the app ignores. Use the menu
+  or `dictate config set`. `DICTATE_ALLOW_REMOTE_API` still works.
+
+## [2.5.4] - 2026-09-07
+
+### Added
+- Email, Slack, Technical, Tweet and Raw writing styles.
+
+### Fixed
+- Dictate reports when macOS blocks pasting, and keeps the text in Recent.
+- Model downloads no longer fail with `'ProgressTqdm' has no attribute 'get_lock'`.
+- Multilingual text from the Neural Engine helper is decoded correctly when Dictate
+  is opened from Finder.
+- Speech engine fallbacks pick a compatible model, and cleanup models are not loaded
+  when cleanup is off.
+- Homebrew installs all Python dependencies.
+
+### Changed
+- Remote cleanup servers are blocked unless you set `DICTATE_ALLOW_REMOTE_API=1`.
+- FluidAudio is updated to 0.15.6.
+
 ## [2.5.3] - 2026-05-08
 
 ### Changed
