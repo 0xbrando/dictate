@@ -7,13 +7,10 @@ from __future__ import annotations
 
 import os
 import struct
-import tempfile
-from unittest.mock import MagicMock, patch
 
 import pytest
 
 from dictate.icons import (
-    N_ANIM_FRAMES,
     _grid_to_png,
     _make_waveform_grid,
     cleanup_temp_files,
@@ -243,12 +240,6 @@ class TestGetIconPathExtended:
         assert os.path.exists(path)
         assert path.endswith(".png")
 
-    def test_all_anim_icons_create_files(self):
-        """Test all animation icons create files."""
-        for i in range(N_ANIM_FRAMES):
-            path = get_icon_path(f"anim_{i}")
-            assert os.path.exists(path), f"anim_{i} should exist"
-
     def test_icons_are_cached(self):
         """Test icons are cached and same path returned."""
         path1 = get_icon_path("idle")
@@ -256,13 +247,6 @@ class TestGetIconPathExtended:
         path3 = get_icon_path("idle")
         
         assert path1 == path2 == path3
-
-    def test_different_icons_different_paths(self):
-        """Test different icons have different paths."""
-        path_idle = get_icon_path("idle")
-        path_anim_0 = get_icon_path("anim_0")
-        
-        assert path_idle != path_anim_0
 
     def test_icon_file_is_valid_png(self):
         """Test icon file is valid PNG."""
@@ -294,7 +278,7 @@ class TestCleanupTempFilesExtended:
         """Test removes cached icon files."""
         # Create some icons
         path1 = get_icon_path("idle")
-        path2 = get_icon_path("anim_0")
+        path2 = generate_reactive_icon([5, 10, 15, 10, 5])
         
         assert os.path.exists(path1)
         assert os.path.exists(path2)

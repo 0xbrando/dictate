@@ -12,8 +12,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from dictate.model_download import (
-    ProgressTracker,
-    TqdmProgressWrapper,
     download_model,
     is_download_in_progress,
 )

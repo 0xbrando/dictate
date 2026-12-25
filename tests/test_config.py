@@ -48,7 +48,6 @@ class TestVADConfig:
         assert c.rms_threshold == 0.012
         assert c.silence_timeout_s == 2.0
         assert c.pre_roll_s == 0.25
-        assert c.post_roll_s == 0.15
 
 
 # ── ToneConfig ────────────────────────────────────────────────
@@ -173,12 +172,6 @@ class TestLLMConfig:
         assert "word_49" in prompt
         # The 51st word should be cut off by the [:50] slice
         assert "word_50" not in prompt
-
-    def test_command_prompt(self):
-        c = LLMConfig()
-        prompt = c.get_command_prompt()
-        assert "text editing assistant" in prompt.lower()
-        assert "CLIPBOARD" in prompt
 
 
 # ── LANGUAGE_NAMES ────────────────────────────────────────────
