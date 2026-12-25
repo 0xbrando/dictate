@@ -158,7 +158,7 @@ class DictateMenuBarApp(rumps.App):
             kind = msg[0]
             if kind == "status":
                 status_text = msg[1]
-                if status_text in ("Ready", "Ready (cleanup skipped)"):
+                if status_text.startswith("Ready"):
                     self._status_item.title = f"● {status_text}"
                 elif status_text == "Paused":
                     self._status_item.title = f"○ {status_text}"
@@ -1003,6 +1003,12 @@ class DictateMenuBarApp(rumps.App):
 
     # ── Pipeline management ────────────────────────────────────────
 
+    @staticmethod
+    def _ready_status(pipeline: TranscriptionPipeline) -> str:
+        if pipeline.cleanup_available:
+            return "Ready"
+        return "Ready (cleanup unavailable, relaunch to retry)"
+
     def _reload_pipeline(self) -> None:
         if self._reload_in_progress:
             logger.info("Pipeline reload already in progress, skipping")
@@ -1022,8 +1028,11 @@ class DictateMenuBarApp(rumps.App):
                     on_progress=lambda msg: self._post_ui("status", msg)
                 )
                 with self._pipeline_lock:
+                    running = self._pipeline
+                    if running and running.cleanup_available and not new_pipeline.cleanup_available:
+                        raise RuntimeError("Cleanup model failed to load, keeping the current models")
                     self._pipeline = new_pipeline
-                self._post_ui("status", "Ready")
+                self._post_ui("status", self._ready_status(new_pipeline))
                 self._post_ui("rebuild_menu")
             except Exception:
                 logger.exception("Failed to reload pipeline")
@@ -1063,7 +1072,7 @@ class DictateMenuBarApp(rumps.App):
             with self._pipeline_lock:
                 self._pipeline = new_pipeline
             logger.info("Pipeline ready")
-            self._post_ui("status", "Ready")
+            self._post_ui("status", self._ready_status(new_pipeline))
             self._post_ui("rebuild_menu")
         except ImportError as e:
             logger.error("Missing dependency: %s", e)

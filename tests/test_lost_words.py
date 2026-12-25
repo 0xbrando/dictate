@@ -6,10 +6,11 @@ import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
-from dictate.config import LLMBackend, LLMConfig
-from dictate.transcribe import APITextCleaner, TextCleaner
+from dictate.config import LLMBackend, LLMConfig, STTEngine, WhisperConfig
+from dictate.transcribe import APITextCleaner, TextCleaner, TranscriptionPipeline
 
 ENGLISH = " ".join(f"item {n} needs a call before Friday," for n in range(80)) + " and that is the end."
 JAPANESE = "明日の会議は午後三時からに変更になりましたので、資料を準備しておいてください。" * 4 + "以上です。"
@@ -111,3 +112,53 @@ def test_only_openers_the_model_added_are_removed(spoken, reply, typed):
     cleaner = APITextCleaner(LLMConfig(backend=LLMBackend.API))
     with patch("dictate.transcribe.api_urlopen", return_value=_api_reply(reply, "stop")):
         assert cleaner.cleanup(spoken) == typed
+
+
+SPOKEN = "um can you send me the notes from the meeting please"
+CLIP = np.zeros(16000, dtype=np.int16)
+
+
+def _pipeline(**cleaner):
+    """A pipeline that hears SPOKEN. The keyword arguments set up its cleanup model."""
+    pipeline = TranscriptionPipeline(WhisperConfig(engine=STTEngine.WHISPER), LLMConfig())
+    pipeline._whisper = MagicMock(**{"transcribe.return_value": SPOKEN})
+    pipeline._cleaner = MagicMock(_last_cleanup_failed=False, **cleaner)
+    return pipeline
+
+
+def test_a_crash_in_cleanup_types_the_spoken_words():
+    pipeline = _pipeline(**{"cleanup.side_effect": RuntimeError("model file is damaged")})
+    assert pipeline.process(CLIP) == SPOKEN
+    assert pipeline.last_cleanup_failed
+
+
+@pytest.mark.parametrize("fast_model_fails", [False, True])
+@patch("dictate.config.is_model_cached", return_value=True)
+def test_dictation_works_when_the_cleanup_model_cannot_load(_cached, fast_model_fails):
+    broken = {"load_model.side_effect": OSError("no internet")}
+    pipeline = _pipeline(**({} if fast_model_fails else broken))
+    pipeline._fast_cleaner = MagicMock(**(broken if fast_model_fails else {}))
+    pipeline.preload_models()
+
+    assert not pipeline.cleanup_available
+    assert pipeline.process(CLIP) == SPOKEN
+    assert pipeline.last_cleanup_failed
+    # A model that failed to load is not tried again on every clip.
+    pipeline._cleaner.cleanup.assert_not_called()
+    pipeline._fast_cleaner.cleanup.assert_not_called()
+
+
+@patch("dictate.config.is_model_cached", return_value=True)
+def test_a_broken_speech_model_is_still_an_error(_cached):
+    pipeline = _pipeline()
+    pipeline._whisper.load_model.side_effect = RuntimeError("no Metal")
+    with pytest.raises(RuntimeError, match="no Metal"):
+        pipeline.preload_models()
+
+
+def test_turning_cleanup_off_clears_the_warning():
+    pipeline = _pipeline(**{"cleanup.return_value": SPOKEN})
+    pipeline.cleanup_available = False
+    pipeline._llm_config.enabled = False
+    assert pipeline.process(CLIP) == SPOKEN
+    assert not pipeline.last_cleanup_failed

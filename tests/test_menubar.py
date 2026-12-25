@@ -1358,6 +1358,45 @@ class TestInitPipeline:
             mock_app._init_pipeline()
 
 
+class TestCleanupModelUnavailable:
+    """Speech recognition alone is worth keeping. A cleanup model that fails to load is not fatal."""
+
+    @staticmethod
+    def _statuses(app):
+        return [message[1] for message in app._ui_queue.queue if message[0] == "status"]
+
+    def test_launch_keeps_speech_recognition(self, mock_app):
+        pipeline = MagicMock(cleanup_available=False)
+        mock_app._pipeline = None
+        with (
+            patch("dictate.menubar.TranscriptionPipeline", return_value=pipeline),
+            patch("dictate.menubar.list_input_devices", return_value=[]),
+        ):
+            mock_app._init_pipeline()
+        assert mock_app._pipeline is pipeline
+        assert "cleanup unavailable" in self._statuses(mock_app)[-1]
+        mock_app._poll_ui(None)
+        assert mock_app._status_item.title.startswith("● Ready")  # not the half circle for "loading"
+
+    @pytest.mark.parametrize("running, replaced", [
+        (MagicMock(cleanup_available=True), False),  # keep the one that works
+        (MagicMock(cleanup_available=False), True),
+        (None, True),
+    ], ids=["working", "without cleanup", "nothing running"])
+    def test_a_reload_never_trades_working_cleanup_for_none(self, mock_app, running, replaced):
+        pipeline = MagicMock(cleanup_available=False)
+        mock_app._pipeline = running
+        with (
+            patch("dictate.menubar.TranscriptionPipeline", return_value=pipeline),
+            patch("dictate.menubar.threading.Thread") as thread,
+        ):
+            mock_app._reload_pipeline()
+            thread.call_args.kwargs["target"]()
+        assert (mock_app._pipeline is pipeline) == replaced
+        expected = "cleanup unavailable" if replaced else "Model load failed"
+        assert expected in self._statuses(mock_app)[-1]
+
+
 class TestStartKeyboardListenerR2:
     """Test _start_keyboard_listener (lines 929-962)."""
 

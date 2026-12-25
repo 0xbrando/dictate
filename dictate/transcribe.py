@@ -862,6 +862,7 @@ class TranscriptionPipeline:
         self._last_output: str = ""
         self._last_output_time: float = 0.0
         self.last_cleanup_failed: bool = False
+        self.cleanup_available: bool = True
 
     @staticmethod
     def _create_fast_cleaner(llm_config: "LLMConfig") -> "TextCleaner | None":
@@ -915,7 +916,11 @@ class TranscriptionPipeline:
         return False
 
     def preload_models(self, on_progress=None) -> None:
-        """Preload all models with detailed progress reporting."""
+        """Preload all models with detailed progress reporting.
+
+        Raises if the speech model fails. Without a cleanup model, dictation still
+        works, so that failure only clears ``cleanup_available``.
+        """
         from dictate.config import is_model_cached
         from dictate.model_download import download_model
 
@@ -952,6 +957,16 @@ class TranscriptionPipeline:
 
         if not self._llm_config.enabled or self._llm_config.writing_style == "raw":
             return
+
+        try:
+            self._preload_cleanup(on_progress)
+        except Exception:
+            logger.exception("Cleanup model failed to load, dictation will be typed as spoken")
+            self.cleanup_available = False
+
+    def _preload_cleanup(self, on_progress=None) -> None:
+        from dictate.config import is_model_cached
+        from dictate.model_download import download_model
 
         # Load fast cleaner if configured
         if self._fast_cleaner:
@@ -1043,11 +1058,23 @@ class TranscriptionPipeline:
                 return None
             return raw_text
 
+        if self._llm_config.enabled and not self.cleanup_available:
+            logger.info("Skipped LLM (model unavailable)")
+            self.last_cleanup_failed = True
+            if self._is_duplicate(raw_text):
+                return None
+            return raw_text
+
         cleaner = self._pick_cleaner(word_count)
         route = "API" if isinstance(cleaner, APITextCleaner) else "local"
 
         t2 = time.time()
-        cleaned_text = cleaner.cleanup(raw_text, output_language=output_language).strip()
+        try:
+            cleaned_text = cleaner.cleanup(raw_text, output_language=output_language).strip()
+        except Exception:
+            logger.exception("Cleanup crashed, using raw transcription")
+            cleaner._last_cleanup_failed = True
+            cleaned_text = raw_text
         t3 = time.time()
 
         # Surface cleanup failures to UI
