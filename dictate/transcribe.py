@@ -473,8 +473,8 @@ class ANETranscriber:
 # ── Shared postprocessing ────────────────────────────────────────
 
 
-def _postprocess(text: str) -> str:
-    """Clean up LLM output: strip special tokens, preambles, quotes."""
+def _postprocess(text: str, spoken: str = "") -> str:
+    """Clean up LLM output: strip special tokens, quotes, and preambles the speaker didn't say."""
     special_tokens = [
         "<|end|>",
         "<|endoftext|>",
@@ -532,8 +532,10 @@ def _postprocess(text: str) -> str:
         "Answer:",
     ]
 
+    spoken_words = re.findall(r"\w+", spoken.lower())
     for preamble in preambles:
-        if text_lower.startswith(preamble.lower()):
+        words = re.findall(r"\w+", preamble.lower())
+        if text_lower.startswith(preamble.lower()) and spoken_words[: len(words)] != words:
             text = text[len(preamble) :].strip()
             text_lower = text.lower()
 
@@ -679,7 +681,7 @@ class TextCleaner:
         result = result_box[0]
         logger.debug("LLM raw result: %r", result[:100] if len(result) > 100 else result)
         self._last_cleanup_failed = False
-        return _postprocess(result.strip())
+        return _postprocess(result.strip(), text)
 
 
 def _complete_reply(result: dict) -> str:
@@ -739,7 +741,7 @@ class APITextCleaner:
         try:
             with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
                 result = json.loads(resp.read())
-            return _postprocess(_complete_reply(result))
+            return _postprocess(_complete_reply(result), text)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             logger.warning("API %s: %s, retrying...", type(e).__name__, e)
             import time
@@ -748,7 +750,7 @@ class APITextCleaner:
             try:
                 with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
                     result = json.loads(resp.read())
-                return _postprocess(_complete_reply(result))
+                return _postprocess(_complete_reply(result), text)
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e2:
                 logger.error("API retry failed: %s, returning raw text", e2)
                 self._last_cleanup_failed = True

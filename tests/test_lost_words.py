@@ -91,3 +91,23 @@ def test_the_server_is_given_room_for_text_without_spaces():
     with patch("dictate.transcribe.api_urlopen", return_value=_api_reply(JAPANESE, "stop")) as urlopen:
         assert cleaner.cleanup(JAPANESE) == JAPANESE
     assert json.loads(urlopen.call_args.args[0].data)["max_tokens"] >= len(JAPANESE)
+
+
+@pytest.mark.parametrize("spoken, reply, typed", [
+    # Said by the speaker, so it stays, whatever punctuation the model adds.
+    ("sure i can meet you at three", "Sure, I can meet you at three.", "Sure, I can meet you at three."),
+    ("Of course we can.", "Of course, we can.", "Of course, we can."),
+    ("result two wins and a draw", "Result: two wins and a draw.", "Result: two wins and a draw."),
+    # Added by the model, so it goes.
+    ("can we meet at three", "Sure, can we meet at three?", "can we meet at three?"),
+    # One of each.
+    ("sure lets go", "Sure, here's the corrected text: Sure, let's go.", "Sure, let's go."),
+])
+def test_only_openers_the_model_added_are_removed(spoken, reply, typed):
+    cleaner, library = _local_cleaner(lambda _prompt: [reply])
+    with library:
+        assert cleaner.cleanup(spoken) == typed
+
+    cleaner = APITextCleaner(LLMConfig(backend=LLMBackend.API))
+    with patch("dictate.transcribe.api_urlopen", return_value=_api_reply(reply, "stop")):
+        assert cleaner.cleanup(spoken) == typed
