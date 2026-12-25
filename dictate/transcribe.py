@@ -77,13 +77,15 @@ def _temp_wav_context(audio: "NDArray[np.int16]", sample_rate: int):
 class WhisperTranscriber:
     def __init__(self, config: "WhisperConfig") -> None:
         self._config = config
+        # The menu changes the shared config before the next engine has loaded.
+        self._model = config.model
         self._model_loaded = False
 
     def load_model(self) -> None:
         if self._model_loaded:
             return
 
-        print(f"   Whisper: {self._config.model}...", end=" ", flush=True)
+        print(f"   Whisper: {self._model}...", end=" ", flush=True)
 
         from dictate.mlx_check import is_mlx_available
         if not is_mlx_available():
@@ -106,7 +108,7 @@ class WhisperTranscriber:
         with _temp_wav_context(silent_audio, 16000) as wav_path:
             mlx_whisper.transcribe(
                 wav_path,
-                path_or_hf_repo=self._config.model,
+                path_or_hf_repo=self._model,
                 language=self._config.language,
             )
             self._model_loaded = True
@@ -122,14 +124,14 @@ class WhisperTranscriber:
             import mlx_whisper
 
             if not self._model_loaded:
-                logger.info("Lazy-loading Whisper model: %s", self._config.model)
+                logger.info("Lazy-loading Whisper model: %s", self._model)
                 # Flag set after first successful transcribe() call below
 
             transcribe_language = language if language is not None else self._config.language
 
             result = mlx_whisper.transcribe(
                 wav_path,
-                path_or_hf_repo=self._config.model,
+                path_or_hf_repo=self._model,
                 language=transcribe_language,
             )
             self._model_loaded = True

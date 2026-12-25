@@ -10,7 +10,12 @@ import numpy as np
 import pytest
 
 from dictate.config import LLMBackend, LLMConfig, STTEngine, WhisperConfig
-from dictate.transcribe import APITextCleaner, TextCleaner, TranscriptionPipeline
+from dictate.transcribe import (
+    APITextCleaner,
+    TextCleaner,
+    TranscriptionPipeline,
+    WhisperTranscriber,
+)
 
 ENGLISH = " ".join(f"item {n} needs a call before Friday," for n in range(80)) + " and that is the end."
 JAPANESE = "明日の会議は午後三時からに変更になりましたので、資料を準備しておいてください。" * 4 + "以上です。"
@@ -162,3 +167,17 @@ def test_turning_cleanup_off_clears_the_warning():
     pipeline._llm_config.enabled = False
     assert pipeline.process(CLIP) == SPOKEN
     assert not pipeline.last_cleanup_failed
+
+
+def test_whisper_keeps_working_while_another_engine_loads():
+    config = WhisperConfig(engine=STTEngine.WHISPER, model="mlx-community/whisper-large-v3-turbo")
+    whisper = WhisperTranscriber(config)
+    # The menu changes the shared settings at once, long before the new engine is ready.
+    config.model = "parakeet-tdt-v3-coreml"
+    config.language = "es"
+    library = MagicMock(**{"transcribe.return_value": {"text": "hola"}})
+    with patch.dict(sys.modules, {"mlx_whisper": library}):
+        assert whisper.transcribe(CLIP, 16000) == "hola"
+    used = library.transcribe.call_args.kwargs
+    assert used["path_or_hf_repo"] == "mlx-community/whisper-large-v3-turbo"
+    assert used["language"] == "es"  # a language change does apply straight away
