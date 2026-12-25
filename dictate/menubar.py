@@ -1070,9 +1070,12 @@ class DictateMenuBarApp(rumps.App):
                 on_progress=lambda msg: self._post_ui("status", msg)
             )
             with self._pipeline_lock:
-                self._pipeline = new_pipeline
+                # If the user switched models during a slow launch, keep theirs unless only this one can clean up.
+                running = self._pipeline
+                if running is None or (new_pipeline.cleanup_available and not running.cleanup_available):
+                    self._pipeline = running = new_pipeline
             logger.info("Pipeline ready")
-            self._post_ui("status", self._ready_status(new_pipeline))
+            self._post_ui("status", self._ready_status(running))
             self._post_ui("rebuild_menu")
         except ImportError as e:
             logger.error("Missing dependency: %s", e)

@@ -1378,6 +1378,20 @@ class TestCleanupModelUnavailable:
         mock_app._poll_ui(None)
         assert mock_app._status_item.title.startswith("● Ready")  # not the half circle for "loading"
 
+    @pytest.mark.parametrize("switched_to_works, launch_works, replaced", [
+        (True, True, False), (True, False, False), (False, False, False), (False, True, True),
+    ])
+    def test_a_slow_launch_keeps_the_models_the_user_switched_to(self, mock_app, switched_to_works, launch_works, replaced):
+        launched = MagicMock(cleanup_available=launch_works)
+        mock_app._pipeline = switched_to = MagicMock(cleanup_available=switched_to_works)
+        with (
+            patch("dictate.menubar.TranscriptionPipeline", return_value=launched),
+            patch("dictate.menubar.list_input_devices", return_value=[]),
+        ):
+            mock_app._init_pipeline()
+        assert mock_app._pipeline is (launched if replaced else switched_to)
+        assert (self._statuses(mock_app)[-1] == "Ready") == (switched_to_works or launch_works)
+
     @pytest.mark.parametrize("running, replaced", [
         (MagicMock(cleanup_available=True), False),  # keep the one that works
         (MagicMock(cleanup_available=False), True),
