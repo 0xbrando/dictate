@@ -31,8 +31,11 @@ from dictate.api_http import api_urlopen
 
 logger = logging.getLogger(__name__)
 
+ANE_TIMEOUT_SECONDS = 30
 API_TIMEOUT_SECONDS = 15
 LOCAL_LLM_TIMEOUT_SECONDS = 10
+# Enough for a short clip to become an email. A model that starts rambling runs past it.
+MIN_OUTPUT_TOKENS = 100
 MLX_UNAVAILABLE_HINT = (
     "Check macOS/Metal compatibility, disable LLM cleanup for raw ANE dictation, "
     "or point the API backend at a localhost LLM server."
@@ -75,13 +78,15 @@ def _temp_wav_context(audio: "NDArray[np.int16]", sample_rate: int):
 class WhisperTranscriber:
     def __init__(self, config: "WhisperConfig") -> None:
         self._config = config
+        # The menu changes the shared config before the next engine has loaded.
+        self._model = config.model
         self._model_loaded = False
 
     def load_model(self) -> None:
         if self._model_loaded:
             return
 
-        print(f"   Whisper: {self._config.model}...", end=" ", flush=True)
+        print(f"   Whisper: {self._model}...", end=" ", flush=True)
 
         from dictate.mlx_check import is_mlx_available
         if not is_mlx_available():
@@ -104,7 +109,7 @@ class WhisperTranscriber:
         with _temp_wav_context(silent_audio, 16000) as wav_path:
             mlx_whisper.transcribe(
                 wav_path,
-                path_or_hf_repo=self._config.model,
+                path_or_hf_repo=self._model,
                 language=self._config.language,
             )
             self._model_loaded = True
@@ -120,14 +125,14 @@ class WhisperTranscriber:
             import mlx_whisper
 
             if not self._model_loaded:
-                logger.info("Lazy-loading Whisper model: %s", self._config.model)
+                logger.info("Lazy-loading Whisper model: %s", self._model)
                 # Flag set after first successful transcribe() call below
 
             transcribe_language = language if language is not None else self._config.language
 
             result = mlx_whisper.transcribe(
                 wav_path,
-                path_or_hf_repo=self._config.model,
+                path_or_hf_repo=self._model,
                 language=transcribe_language,
             )
             self._model_loaded = True
@@ -350,6 +355,7 @@ class ANETranscriber:
     def _stop_server(self) -> None:
         proc = self._server
         self._server = None
+        self._model_loaded = False
         if not proc:
             return
         with contextlib.suppress(Exception):
@@ -363,7 +369,7 @@ class ANETranscriber:
             with contextlib.suppress(Exception):
                 proc.kill()
 
-    def load_model(self) -> None:
+    def load_model(self, timeout: float = 600) -> None:
         """Start the persistent Swift helper and load CoreML models once."""
         if self._model_loaded:
             return
@@ -390,7 +396,7 @@ class ANETranscriber:
             if not self._server.stdout:
                 raise RuntimeError("dictate-stt serve did not expose stdout")
 
-            line = self._readline_with_timeout(self._server.stdout, 600)
+            line = self._readline_with_timeout(self._server.stdout, timeout)
             if not line:
                 raise RuntimeError("dictate-stt serve exited early; see helper logs")
 
@@ -412,12 +418,23 @@ class ANETranscriber:
         self._model_loaded = True
         print("\u2713")
 
+    def _ask_server(self, wav_path: str) -> dict:
+        if not self._server or not self._server.stdin or not self._server.stdout:
+            raise RuntimeError("dictate-stt serve is not running")
+        self._server.stdin.write(json.dumps({"path": wav_path}) + "\n")
+        self._server.stdin.flush()
+        reply = json.loads(self._readline_with_timeout(self._server.stdout, ANE_TIMEOUT_SECONDS))
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        return reply
+
     def transcribe(
         self,
         audio: "NDArray[np.int16]",
         sample_rate: int,
         language: str | None = None,  # unused — FluidAudio handles language internally
     ) -> str:
+        """Return the text, or "" for silence. Raises if the recording could not be read."""
         if not self._binary:
             raise RuntimeError("dictate-stt binary not found")
 
@@ -433,36 +450,23 @@ class ANETranscriber:
 
         with _temp_wav_context(audio, sample_rate) as wav_path:
             try:
-                if not self._server or not self._server.stdin or not self._server.stdout:
-                    raise RuntimeError("dictate-stt serve is not running")
-                self._server.stdin.write(json.dumps({"path": wav_path}) + "\n")
-                self._server.stdin.flush()
-                line = self._readline_with_timeout(self._server.stdout, 30)
-            except subprocess.TimeoutExpired:
-                logger.error("ANE transcription timed out after 30s")
+                try:
+                    result = self._ask_server(wav_path)
+                except (OSError, ValueError, RuntimeError) as e:
+                    # A timeout is not retried: the wait has been long enough already.
+                    logger.warning("ANE helper failed, restarting it for one more try: %s", e)
+                    self._stop_server()
+                    # The models are already on disk, so a restart takes seconds. Don't hold the clip for 10 minutes.
+                    self.load_model(timeout=60)
+                    result = self._ask_server(wav_path)
+            except Exception as e:
+                logger.error("ANE transcription failed: %s", e)
                 # Discard the outstanding response before accepting another clip.
                 self._stop_server()
-                self._model_loaded = False
-                return ""
-            except (BrokenPipeError, OSError, RuntimeError, UnicodeError) as e:
-                logger.error("ANE helper failed: %s", e)
-                self._stop_server()
-                self._model_loaded = False
-                return ""
+                raise RuntimeError("speech engine failed, please say that again") from e
 
-            try:
-                result = json.loads(line)
-                if "error" in result:
-                    logger.error("ANE transcription failed: %s", result["error"])
-                    return ""
-                text = result.get("text", "")
-                logger.info("ANE transcribed in %dms", result.get("duration_ms", 0))
-                return _dedup_transcription(str(text).strip())
-            except json.JSONDecodeError as e:
-                logger.error("Failed to parse ANE output: %s", e)
-                self._stop_server()
-                self._model_loaded = False
-                return ""
+        logger.info("ANE transcribed in %dms", result.get("duration_ms", 0))
+        return _dedup_transcription(str(result.get("text", "")).strip())
 
     def __del__(self) -> None:
         self._stop_server()
@@ -471,8 +475,21 @@ class ANETranscriber:
 # ── Shared postprocessing ────────────────────────────────────────
 
 
-def _postprocess(text: str) -> str:
-    """Clean up LLM output: strip special tokens, preambles, quotes."""
+def _openers_said(text: str, config: "LLMConfig", output_language: str | None) -> str:
+    """The speech to look for openers in. A translation cannot start with the speaker's English one."""
+    return text if (output_language or config.output_language or "en") == "en" else ""
+
+
+def _is_speakers_opener(opener: str, spoken: str, rest: str) -> bool:
+    """True if the speaker started with this opener and the rest of the reply has lost it."""
+    opener, spoken, rest = (" ".join(re.findall(r"\w+", s.lower())) for s in (opener, spoken, rest))
+    started_with_it = re.match(rf"(?:(?:um|uh|oh|ah|so|well|yeah|yes|okay|ok|like|and|but|the) )*{opener}\b", spoken)
+    count = rf"\b{opener}\b"
+    return bool(started_with_it) and len(re.findall(count, spoken)) > len(re.findall(count, rest))
+
+
+def _postprocess(text: str, spoken: str = "") -> str:
+    """Clean up LLM output: strip special tokens, quotes, and preambles the speaker didn't say."""
     special_tokens = [
         "<|end|>",
         "<|endoftext|>",
@@ -488,7 +505,6 @@ def _postprocess(text: str) -> str:
     # Also strip incomplete think blocks (when max_tokens cuts off generation)
     text = re.sub(r"<think>.*", "", text, flags=re.DOTALL)
     text = text.strip()
-    text_lower = text.lower()
 
     preambles = [
         "Sure, here's the corrected text:",
@@ -530,10 +546,14 @@ def _postprocess(text: str) -> str:
         "Answer:",
     ]
 
+    said = ""
     for preamble in preambles:
-        if text_lower.startswith(preamble.lower()):
-            text = text[len(preamble) :].strip()
-            text_lower = text.lower()
+        if text.lower().startswith(preamble.lower()):
+            rest = text[len(preamble) :].strip()
+            if _is_speakers_opener(preamble, spoken, rest):
+                said = text[: len(text) - len(rest)]
+            text = rest
+    text = said + text
 
     if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
         text = text[1:-1]
@@ -555,6 +575,11 @@ def _postprocess(text: str) -> str:
 
 
 # ── Text cleaners ────────────────────────────────────────────────
+
+
+def _token_limit(text: str, ceiling: int) -> int:
+    """Room to return all of the text: a token is at least one byte in any language."""
+    return min(ceiling, max(MIN_OUTPUT_TOKENS, len(text.encode())))
 
 
 class TextCleaner:
@@ -595,10 +620,11 @@ class TextCleaner:
             self._last_cleanup_failed = True
             return text
 
-        from mlx_lm import generate
+        from mlx_lm import stream_generate
         from mlx_lm.sample_utils import make_sampler
 
         system_prompt = self._config.get_system_prompt(output_language)
+        spoken = _openers_said(text, self._config, output_language)
         # Disable reasoning in the template, including Qwen3.5 which does not
         # support the older /no_think soft switch.
         messages = [
@@ -612,24 +638,29 @@ class TextCleaner:
             enable_thinking=False,
         )
 
-        input_words = len(text.split())
-        max_tokens = min(self._config.max_tokens, max(50, input_words * 3))
+        max_tokens = _token_limit(text, self._config.max_tokens)
         sampler = make_sampler(temp=self._config.temperature)
+        deadline = time.monotonic() + LOCAL_LLM_TIMEOUT_SECONDS
 
         result_box: list[str] = []
         error_box: list[BaseException] = []
 
         def _run_generate() -> None:
             try:
-                result_box.append(
-                    generate(
-                        self._model,
-                        self._tokenizer,
-                        prompt=prompt,
-                        max_tokens=max_tokens,
-                        sampler=sampler,
-                    )
-                )
+                result = ""
+                for part in stream_generate(
+                    self._model,
+                    self._tokenizer,
+                    prompt=prompt,
+                    max_tokens=max_tokens,
+                    sampler=sampler,
+                ):
+                    if time.monotonic() > deadline:
+                        return  # The raw text is already out. Free the model for the next clip.
+                    result += part.text
+                if part.finish_reason == "length":
+                    raise RuntimeError(f"model was cut off at {max_tokens} tokens")
+                result_box.append(result)
             except BaseException as e:
                 error_box.append(e)
             finally:
@@ -667,7 +698,15 @@ class TextCleaner:
         result = result_box[0]
         logger.debug("LLM raw result: %r", result[:100] if len(result) > 100 else result)
         self._last_cleanup_failed = False
-        return _postprocess(result.strip())
+        return _postprocess(result.strip(), spoken)
+
+
+def _complete_reply(result: dict) -> str:
+    """Return the server's text, or raise if it stopped partway through."""
+    choice = result["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise ValueError("reply was cut off at the token limit")
+    return choice["message"]["content"].strip()
 
 
 class APITextCleaner:
@@ -697,8 +736,7 @@ class APITextCleaner:
             return text
 
         system_prompt = self._config.get_system_prompt(output_language)
-        input_words = len(text.split())
-        max_tokens = min(self._config.max_tokens, max(50, input_words * 3))
+        spoken = _openers_said(text, self._config, output_language)
 
         payload = json.dumps(
             {
@@ -707,7 +745,7 @@ class APITextCleaner:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": text},
                 ],
-                "max_tokens": max_tokens,
+                "max_tokens": _token_limit(text, self._config.max_tokens),
                 "temperature": self._config.temperature,
             }
         ).encode()
@@ -721,8 +759,7 @@ class APITextCleaner:
         try:
             with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
                 result = json.loads(resp.read())
-            content = result["choices"][0]["message"]["content"].strip()
-            return _postprocess(content)
+            return _postprocess(_complete_reply(result), spoken)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             logger.warning("API %s: %s, retrying...", type(e).__name__, e)
             import time
@@ -731,17 +768,16 @@ class APITextCleaner:
             try:
                 with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
                     result = json.loads(resp.read())
-                content = result["choices"][0]["message"]["content"].strip()
-                return _postprocess(content)
+                return _postprocess(_complete_reply(result), spoken)
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e2:
                 logger.error("API retry failed: %s, returning raw text", e2)
                 self._last_cleanup_failed = True
                 return text
-            except (json.JSONDecodeError, KeyError, IndexError) as e2:
+            except (ValueError, KeyError, IndexError) as e2:
                 logger.error("API returned unexpected response on retry: %s", e2)
                 self._last_cleanup_failed = True
                 return text
-        except (json.JSONDecodeError, KeyError, IndexError) as e:
+        except (ValueError, KeyError, IndexError) as e:
             logger.error("API returned unexpected response: %s — check server config", e)
             self._last_cleanup_failed = True
             return text
@@ -844,6 +880,7 @@ class TranscriptionPipeline:
         self._last_output: str = ""
         self._last_output_time: float = 0.0
         self.last_cleanup_failed: bool = False
+        self.cleanup_available: bool = True
 
     @staticmethod
     def _create_fast_cleaner(llm_config: "LLMConfig") -> "TextCleaner | None":
@@ -897,7 +934,11 @@ class TranscriptionPipeline:
         return False
 
     def preload_models(self, on_progress=None) -> None:
-        """Preload all models with detailed progress reporting."""
+        """Preload all models with detailed progress reporting.
+
+        Raises if the speech model fails. Without a cleanup model, dictation still
+        works, so that failure only clears ``cleanup_available``.
+        """
         from dictate.config import is_model_cached
         from dictate.model_download import download_model
 
@@ -935,11 +976,25 @@ class TranscriptionPipeline:
         if not self._llm_config.enabled or self._llm_config.writing_style == "raw":
             return
 
+        try:
+            self._preload_cleanup(on_progress)
+        except Exception:
+            logger.exception("Cleanup model failed to load, dictation will be typed as spoken")
+            self.cleanup_available = False
+
+    def _preload_cleanup(self, on_progress=None) -> None:
+        from dictate.config import is_model_cached
+        from dictate.model_download import download_model
+
         # Load fast cleaner if configured
         if self._fast_cleaner:
             if on_progress:
                 on_progress("Loading fast local model...")
-            self._fast_cleaner.load_model()
+            try:
+                self._fast_cleaner.load_model()
+            except Exception:
+                logger.exception("Fast local model failed to load, sending short clips to the API too")
+                self._fast_cleaner = None
 
         # Get LLM model info
         llm_model = getattr(self._cleaner, "_config", None)
@@ -1025,11 +1080,23 @@ class TranscriptionPipeline:
                 return None
             return raw_text
 
+        if self._llm_config.enabled and not self.cleanup_available:
+            logger.info("Skipped LLM (model unavailable)")
+            self.last_cleanup_failed = True
+            if self._is_duplicate(raw_text):
+                return None
+            return raw_text
+
         cleaner = self._pick_cleaner(word_count)
         route = "API" if isinstance(cleaner, APITextCleaner) else "local"
 
         t2 = time.time()
-        cleaned_text = cleaner.cleanup(raw_text, output_language=output_language).strip()
+        try:
+            cleaned_text = cleaner.cleanup(raw_text, output_language=output_language).strip()
+        except Exception:
+            logger.exception("Cleanup crashed, using raw transcription")
+            cleaner._last_cleanup_failed = True
+            cleaned_text = raw_text
         t3 = time.time()
 
         # Surface cleanup failures to UI

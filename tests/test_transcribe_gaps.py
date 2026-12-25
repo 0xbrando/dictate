@@ -214,8 +214,8 @@ class TestPipelineLoadModels:
 
         assert any("Downloading LLM" in p for p in progress)
 
-    def test_llm_download_failure_raises(self):
-        """RuntimeError when LLM download fails."""
+    def test_llm_download_failure_keeps_speech_recognition(self):
+        """Dictation still works when only the LLM download fails."""
         pipeline = self._make_pipeline(llm_model="mlx-community/some-llm")
 
         call_count = [0]
@@ -225,8 +225,10 @@ class TestPipelineLoadModels:
 
         with patch("dictate.config.is_model_cached", side_effect=mock_is_cached):
             with patch("dictate.model_download.download_model", side_effect=RuntimeError("LLM fail")):
-                with pytest.raises(RuntimeError):
-                    pipeline.preload_models()
+                pipeline.preload_models()
+
+        pipeline._whisper.load_model.assert_called_once()
+        assert pipeline.cleanup_available is False
 
 
 class TestPipelineDuplicateDetection:
