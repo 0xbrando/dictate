@@ -1,10 +1,16 @@
 """Shared pytest fixtures for Dictate tests."""
 
+import os
+import tempfile
 from unittest.mock import patch
 
 import pytest
 
-import dictate.mlx_check as _mlx_mod
+# Dictate reads its paths at import, so set this first or tests change your real stats.
+_home = tempfile.TemporaryDirectory(prefix="dictate-tests-")
+os.environ["HOME"] = _home.name
+
+import dictate.mlx_check as _mlx_mod  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
