@@ -31,6 +31,7 @@ from dictate.api_http import api_urlopen
 
 logger = logging.getLogger(__name__)
 
+ANE_TIMEOUT_SECONDS = 30
 API_TIMEOUT_SECONDS = 15
 LOCAL_LLM_TIMEOUT_SECONDS = 10
 # Enough for a short clip to become an email. A model that starts rambling runs past it.
@@ -354,6 +355,7 @@ class ANETranscriber:
     def _stop_server(self) -> None:
         proc = self._server
         self._server = None
+        self._model_loaded = False
         if not proc:
             return
         with contextlib.suppress(Exception):
@@ -416,12 +418,23 @@ class ANETranscriber:
         self._model_loaded = True
         print("\u2713")
 
+    def _ask_server(self, wav_path: str) -> dict:
+        if not self._server or not self._server.stdin or not self._server.stdout:
+            raise RuntimeError("dictate-stt serve is not running")
+        self._server.stdin.write(json.dumps({"path": wav_path}) + "\n")
+        self._server.stdin.flush()
+        reply = json.loads(self._readline_with_timeout(self._server.stdout, ANE_TIMEOUT_SECONDS))
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        return reply
+
     def transcribe(
         self,
         audio: "NDArray[np.int16]",
         sample_rate: int,
         language: str | None = None,  # unused — FluidAudio handles language internally
     ) -> str:
+        """Return the text, or "" for silence. Raises if the recording could not be read."""
         if not self._binary:
             raise RuntimeError("dictate-stt binary not found")
 
@@ -437,36 +450,22 @@ class ANETranscriber:
 
         with _temp_wav_context(audio, sample_rate) as wav_path:
             try:
-                if not self._server or not self._server.stdin or not self._server.stdout:
-                    raise RuntimeError("dictate-stt serve is not running")
-                self._server.stdin.write(json.dumps({"path": wav_path}) + "\n")
-                self._server.stdin.flush()
-                line = self._readline_with_timeout(self._server.stdout, 30)
-            except subprocess.TimeoutExpired:
-                logger.error("ANE transcription timed out after 30s")
+                try:
+                    result = self._ask_server(wav_path)
+                except (OSError, ValueError, RuntimeError) as e:
+                    # A timeout is not retried: the wait has been long enough already.
+                    logger.warning("ANE helper failed, restarting it for one more try: %s", e)
+                    self._stop_server()
+                    self.load_model()
+                    result = self._ask_server(wav_path)
+            except Exception as e:
+                logger.error("ANE transcription failed: %s", e)
                 # Discard the outstanding response before accepting another clip.
                 self._stop_server()
-                self._model_loaded = False
-                return ""
-            except (BrokenPipeError, OSError, RuntimeError, UnicodeError) as e:
-                logger.error("ANE helper failed: %s", e)
-                self._stop_server()
-                self._model_loaded = False
-                return ""
+                raise RuntimeError("speech engine failed, please say that again") from e
 
-            try:
-                result = json.loads(line)
-                if "error" in result:
-                    logger.error("ANE transcription failed: %s", result["error"])
-                    return ""
-                text = result.get("text", "")
-                logger.info("ANE transcribed in %dms", result.get("duration_ms", 0))
-                return _dedup_transcription(str(text).strip())
-            except json.JSONDecodeError as e:
-                logger.error("Failed to parse ANE output: %s", e)
-                self._stop_server()
-                self._model_loaded = False
-                return ""
+        logger.info("ANE transcribed in %dms", result.get("duration_ms", 0))
+        return _dedup_transcription(str(result.get("text", "")).strip())
 
     def __del__(self) -> None:
         self._stop_server()

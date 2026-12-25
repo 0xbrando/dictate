@@ -332,7 +332,7 @@ class TestANETranscriber:
         proc.stdin.flush.assert_called_once()
         t._stop_server()
 
-    def test_transcribe_server_error_returns_empty(self, config):
+    def test_transcribe_server_error_is_not_silence(self, config):
         proc = MagicMock()
         proc.stdin = MagicMock()
         proc.stdout = MagicMock()
@@ -347,7 +347,8 @@ class TestANETranscriber:
             "_readline_with_timeout",
             return_value='{"error": "model missing"}\n',
         ):
-            assert t.transcribe(np.zeros(16000, dtype=np.int16), 16000) == ""
+            with pytest.raises(RuntimeError, match="speech engine failed"):
+                t.transcribe(np.zeros(16000, dtype=np.int16), 16000)
         t._stop_server()
 
 

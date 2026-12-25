@@ -1,6 +1,7 @@
 """Whatever goes wrong after you speak, the words you said must still arrive."""
 import json
 import re
+import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ import pytest
 
 from dictate.config import LLMBackend, LLMConfig, STTEngine, WhisperConfig
 from dictate.transcribe import (
+    ANETranscriber,
     APITextCleaner,
     TextCleaner,
     TranscriptionPipeline,
@@ -181,3 +183,62 @@ def test_whisper_keeps_working_while_another_engine_loads():
     used = library.transcribe.call_args.kwargs
     assert used["path_or_hf_repo"] == "mlx-community/whisper-large-v3-turbo"
     assert used["language"] == "es"  # a language change does apply straight away
+
+
+# A stand-in for the Neural Engine helper. Each start takes the next line of the plan:
+# what to do with the clip it is sent.
+HELPER = """
+import sys, time
+plan = open(sys.argv[1]).read().splitlines()
+open(sys.argv[1], "w").write("\\n".join(plan[1:]))
+print('{"ready": true}', flush=True)
+for clip in sys.stdin:
+    if plan[0] == "crash":
+        sys.exit(1)
+    if plan[0] == "hang":
+        time.sleep(60)
+    print(plan[0], flush=True)
+"""
+HEARD = '{"text": "send the notes"}'
+
+
+@pytest.fixture
+def helper(tmp_path):
+    """Returns a function that starts a transcriber whose helper follows the plan."""
+    (tmp_path / "helper.py").write_text(HELPER)
+    plan = tmp_path / "plan"
+    started = []
+
+    def build(*steps):
+        plan.write_text("\n".join(steps))
+        started.append(ANETranscriber(WhisperConfig(), binary_path="helper"))
+        return started[-1]
+
+    real_popen = subprocess.Popen
+    command = [sys.executable, str(tmp_path / "helper.py"), str(plan)]
+    with patch("dictate.transcribe.subprocess.Popen", side_effect=lambda _, **kw: real_popen(command, **kw)):
+        yield build
+        for transcriber in started:
+            transcriber._stop_server()
+
+
+@pytest.mark.parametrize("failure", ["crash", "not json", '{"error": "busy"}'])
+def test_a_helper_that_fails_once_still_types_the_recording(helper, failure):
+    assert helper(failure, HEARD).transcribe(CLIP, 16000) == "send the notes"
+
+
+@pytest.mark.parametrize("plan", [
+    ["crash", "crash"],
+    ['{"error": "busy"}', '{"error": "busy"}'],
+    ["hang"],
+], ids=["keeps crashing", "keeps failing", "hangs"])
+def test_a_recording_that_cannot_be_read_is_an_error_not_silence(helper, plan):
+    transcriber = helper(*plan, HEARD)
+    with patch("dictate.transcribe.ANE_TIMEOUT_SECONDS", 0.5), pytest.raises(RuntimeError, match="again"):
+        transcriber.transcribe(CLIP, 16000)
+    # The next recording works.
+    assert transcriber.transcribe(CLIP, 16000) == "send the notes"
+
+
+def test_silence_is_still_silence(helper):
+    assert helper('{"text": ""}').transcribe(CLIP, 16000) == ""

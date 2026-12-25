@@ -52,7 +52,8 @@ def test_ane_timeout_discards_server_and_stale_response():
     transcriber._server = proc
     transcriber._model_loaded = True
     with patch.object(transcriber, '_readline_with_timeout', side_effect=subprocess.TimeoutExpired('serve', 30)):
-        assert transcriber.transcribe(np.zeros(16000, dtype=np.int16), 16000) == ''
+        with pytest.raises(RuntimeError, match='speech engine failed'):
+            transcriber.transcribe(np.zeros(16000, dtype=np.int16), 16000)
     assert transcriber._server is None
     assert not transcriber._model_loaded
     proc.terminate.assert_called_once()
