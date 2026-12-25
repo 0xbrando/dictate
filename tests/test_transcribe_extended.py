@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -57,11 +58,16 @@ def _mock_mlx_whisper():
     return m
 
 
+def _model_reply(text):
+    """What mlx_lm.stream_generate yields for a finished reply."""
+    return [SimpleNamespace(text=text, finish_reason="stop")]
+
+
 def _mock_mlx_lm():
     """Create mock mlx_lm and mlx_lm.sample_utils modules."""
     mlx_lm = MagicMock()
     mlx_lm.load.return_value = (MagicMock(), MagicMock())
-    mlx_lm.generate.return_value = "result"
+    mlx_lm.stream_generate.return_value = _model_reply("result")
     sample_utils = MagicMock()
     sample_utils.make_sampler.return_value = MagicMock()
     mlx_lm.sample_utils = sample_utils
@@ -326,7 +332,7 @@ class TestANETranscriber:
         proc.stdin.flush.assert_called_once()
         t._stop_server()
 
-    def test_transcribe_server_error_returns_empty(self, config):
+    def test_transcribe_server_error_is_not_silence(self, config):
         proc = MagicMock()
         proc.stdin = MagicMock()
         proc.stdout = MagicMock()
@@ -341,7 +347,8 @@ class TestANETranscriber:
             "_readline_with_timeout",
             return_value='{"error": "model missing"}\n',
         ):
-            assert t.transcribe(np.zeros(16000, dtype=np.int16), 16000) == ""
+            with pytest.raises(RuntimeError, match="speech engine failed"):
+                t.transcribe(np.zeros(16000, dtype=np.int16), 16000)
         t._stop_server()
 
 
@@ -412,20 +419,20 @@ class TestTextCleaner:
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = "formatted"
         mock_mlx.load.return_value = (MagicMock(), mock_tokenizer)
-        mock_mlx.generate.return_value = "Hello world."
+        mock_mlx.stream_generate.return_value = _model_reply("Hello world.")
 
         with patch.dict(sys.modules, {"mlx_lm": mock_mlx, "mlx_lm.sample_utils": mock_su}):
             c = TextCleaner(config)
             result = c.cleanup("hello world")
             assert result == "Hello world."
-            mock_mlx.generate.assert_called_once()
+            mock_mlx.stream_generate.assert_called_once()
 
     def test_cleanup_auto_loads(self, config):
         mock_mlx, mock_su = _mock_mlx_lm()
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = "prompt"
         mock_mlx.load.return_value = (MagicMock(), mock_tokenizer)
-        mock_mlx.generate.return_value = "Clean."
+        mock_mlx.stream_generate.return_value = _model_reply("Clean.")
 
         with patch.dict(sys.modules, {"mlx_lm": mock_mlx, "mlx_lm.sample_utils": mock_su}):
             c = TextCleaner(config)
@@ -443,7 +450,7 @@ class TestTextCleaner:
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = "prompt"
         mock_mlx.load.return_value = (MagicMock(), mock_tokenizer)
-        mock_mlx.generate.return_value = "Bonjour."
+        mock_mlx.stream_generate.return_value = _model_reply("Bonjour.")
 
         with patch.dict(sys.modules, {"mlx_lm": mock_mlx, "mlx_lm.sample_utils": mock_su}):
             c = TextCleaner(config)
@@ -457,21 +464,24 @@ class TestTextCleaner:
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = "prompt"
         mock_mlx.load.return_value = (MagicMock(), mock_tokenizer)
-        mock_mlx.generate.return_value = "result"
+        mock_mlx.stream_generate.return_value = _model_reply("result")
 
         with patch.dict(sys.modules, {"mlx_lm": mock_mlx, "mlx_lm.sample_utils": mock_su}):
             c = TextCleaner(config)
             c.cleanup("one two three")
-            # 3 words * 3 = 9, max(50, 9) = 50, min(300, 50) = 50
-            call_kw = mock_mlx.generate.call_args[1]
-            assert call_kw["max_tokens"] == 50
+            # 13 bytes is under the floor that leaves room for a short rewrite.
+            call_kw = mock_mlx.stream_generate.call_args[1]
+            assert call_kw["max_tokens"] == 100
+
+            c.cleanup("word " * 200)
+            assert mock_mlx.stream_generate.call_args[1]["max_tokens"] == config.max_tokens
 
     def test_cleanup_postprocesses(self, config):
         mock_mlx, mock_su = _mock_mlx_lm()
         mock_tokenizer = MagicMock()
         mock_tokenizer.apply_chat_template.return_value = "prompt"
         mock_mlx.load.return_value = (MagicMock(), mock_tokenizer)
-        mock_mlx.generate.return_value = "Sure! Hello."
+        mock_mlx.stream_generate.return_value = _model_reply("Sure! Hello.")
 
         with patch.dict(sys.modules, {"mlx_lm": mock_mlx, "mlx_lm.sample_utils": mock_su}):
             c = TextCleaner(config)

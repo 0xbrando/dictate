@@ -1,6 +1,7 @@
 """Regression coverage for fresh-install and persistent-helper failures."""
 import subprocess
 import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -51,7 +52,8 @@ def test_ane_timeout_discards_server_and_stale_response():
     transcriber._server = proc
     transcriber._model_loaded = True
     with patch.object(transcriber, '_readline_with_timeout', side_effect=subprocess.TimeoutExpired('serve', 30)):
-        assert transcriber.transcribe(np.zeros(16000, dtype=np.int16), 16000) == ''
+        with pytest.raises(RuntimeError, match='speech engine failed'):
+            transcriber.transcribe(np.zeros(16000, dtype=np.int16), 16000)
     assert transcriber._server is None
     assert not transcriber._model_loaded
     proc.terminate.assert_called_once()
@@ -62,7 +64,7 @@ def test_qwen_cleanup_disables_thinking_in_template():
     cleaner._model = object()
     cleaner._tokenizer = MagicMock()
     llm = MagicMock()
-    llm.generate.return_value = 'Hello world.'
+    llm.stream_generate.return_value = [SimpleNamespace(text='Hello world.', finish_reason='stop')]
     with patch.dict(sys.modules, {'mlx_lm': llm, 'mlx_lm.sample_utils': MagicMock()}):
         assert cleaner.cleanup('hello world') == 'Hello world.'
     assert cleaner._tokenizer.apply_chat_template.call_args.kwargs['enable_thinking'] is False

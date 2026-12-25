@@ -70,7 +70,8 @@ def test_bad_helper_encoding_discards_outstanding_response():
         transcriber, "_readline_with_timeout",
         side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid byte"),
     ):
-        assert transcriber.transcribe(np.zeros(16000, dtype=np.int16), 16000) == ""
+        with pytest.raises(RuntimeError, match="speech engine failed"):
+            transcriber.transcribe(np.zeros(16000, dtype=np.int16), 16000)
     assert transcriber._server is None
     assert not transcriber._model_loaded
     proc.terminate.assert_called_once()
