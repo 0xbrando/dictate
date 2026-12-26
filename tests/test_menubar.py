@@ -102,6 +102,7 @@ def mock_app():
         prefs.llm_model.hf_repo = "mlx-community/test-model"
         prefs.quality_preset = 0
         prefs.device_id = None
+        prefs.device_name = None
         prefs.whisper_language = "en"
         prefs.stt_engine = MagicMock()
         prefs.stt_model = "test-model"
@@ -629,7 +630,7 @@ class TestSimpleHandlers:
         sender = MagicMock(_device_index=3)
         with patch.object(mock_app, "_build_menu"):
             mock_app._on_mic_select(sender)
-        assert mock_app._prefs.device_id == 3
+        mock_app._prefs.select_device.assert_called_once_with(3)
         mock_app._prefs.save.assert_called()
 
     def test_on_input_lang_select(self, mock_app):
@@ -1358,7 +1359,13 @@ class TestBuildMicMenuR2:
         sender._device_index = None
         with patch.object(mock_app, "_apply_prefs"), patch.object(mock_app, "_build_menu"):
             mock_app._on_mic_select(sender)
-        assert mock_app._prefs.device_id is None
+        mock_app._prefs.select_device.assert_called_once_with(None)
+
+    def test_shows_a_saved_microphone_that_is_unplugged(self, mock_app):
+        mock_app._prefs.device_name = "Studio Mic"
+        with patch("dictate.menubar.list_input_devices", return_value=[]):
+            titles = [c.title for c in mock_app._build_mic_menu()._children if c is not None]
+        assert "Studio Mic (not connected)" in titles
 
 
 class TestReactiveWaveformR2:

@@ -258,10 +258,10 @@ class TestConfigSet:
         devices = [AudioDevice(index=7, name="USB Mic", is_default=False)]
         with mock.patch("dictate.audio.list_input_devices", return_value=devices):
             rc = _run_config("set", "device_id", "7")
+            prefs = Preferences.load()
 
         assert rc == 0
-        prefs = Preferences.load()
-        assert prefs.device_id == 7
+        assert (prefs.device_id, prefs.device_name) == (7, "USB Mic")
 
     def test_set_device_id_auto(self, capsys):
         from dictate.presets import Preferences

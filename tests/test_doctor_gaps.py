@@ -140,6 +140,11 @@ class TestDoctorDeviceErrors:
 class TestUpdatePaths:
     """_run_update edge cases."""
 
+    @pytest.fixture(autouse=True)
+    def _has_pip(self):
+        with patch("dictate.menubar_main.find_spec"):
+            yield
+
     def test_update_check_only(self):
         """--check shows version info without installing."""
         from dictate.menubar_main import _run_update

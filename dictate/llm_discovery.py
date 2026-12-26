@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -84,8 +85,17 @@ def _try_openai_models(endpoint: str) -> DiscoveredModel | None:
     return None
 
 
+def _can_clean_text(model: dict[str, Any]) -> bool:
+    """Skip embedding models, and cloud models that would send dictation off this Mac."""
+    if "completion" not in model.get("capabilities", ["completion"]):
+        return False
+    is_cloud = (model.get("remote_host") or model.get("remote_model")
+                or model["name"].removesuffix(":latest").endswith("cloud"))
+    return not is_cloud or os.environ.get("DICTATE_ALLOW_REMOTE_API") == "1"
+
+
 def _try_ollama_tags(endpoint: str) -> DiscoveredModel | None:
-    """Try to get model info from Ollama /api/tags endpoint."""
+    """Pick a model from Ollama's /api/tags list. None means this isn't Ollama, or it has no models."""
     try:
         url = _endpoint_url(endpoint, "/api/tags")
         req = urllib.request.Request(url, method="GET")
@@ -94,16 +104,16 @@ def _try_ollama_tags(endpoint: str) -> DiscoveredModel | None:
 
         # Ollama returns { "models": [ { "name": "...", ... }, ... ] }
         if isinstance(data, dict) and "models" in data:
-            models = data["models"]
-            if models and len(models) > 0:
-                # Get first model name
-                model_name = models[0].get("name", "")
-                if model_name:
-                    return DiscoveredModel(
-                        name=model_name,
-                        endpoint=endpoint,
-                        is_available=True,
-                    )
+            models = [m for m in data["models"] if m.get("name")]
+            if models:
+                # Thinking can use up the reply limit, so those models come last.
+                usable = sorted(filter(_can_clean_text, models),
+                                key=lambda m: "thinking" in m.get("capabilities", []))
+                return DiscoveredModel(
+                    name=usable[0]["name"] if usable else "",
+                    endpoint=endpoint,
+                    is_available=bool(usable),
+                )
     except (urllib.error.URLError, TimeoutError, ConnectionError):
         logger.debug("Ollama endpoint not reachable at %s", endpoint)
     except (json.JSONDecodeError, KeyError, TypeError) as e:
@@ -116,7 +126,8 @@ def _try_ollama_tags(endpoint: str) -> DiscoveredModel | None:
 def discover_llm(endpoint: str | None = None) -> DiscoveredModel:
     """Discover what LLM is running at the given endpoint.
 
-    Tries OpenAI-compatible /v1/models first, then Ollama /api/tags.
+    Tries Ollama /api/tags first, because its /v1/models doesn't say which
+    models can chat or run in the cloud. Then OpenAI-compatible /v1/models.
 
     Args:
         endpoint: The endpoint to check (host:port). Defaults to localhost:11434.
@@ -129,16 +140,15 @@ def discover_llm(endpoint: str | None = None) -> DiscoveredModel:
 
     endpoint = _normalize_endpoint(endpoint)
 
-    # Try OpenAI-compatible endpoint first (works for LM Studio, vLLM, etc.)
+    result = _try_ollama_tags(endpoint)
+    if result:
+        logger.info("Discovered Ollama model: %s", result.name or "none that can be used")
+        return result
+
+    # LM Studio, vLLM, etc.
     result = _try_openai_models(endpoint)
     if result:
         logger.info("Discovered OpenAI-compatible model: %s", result.name)
-        return result
-
-    # Try Ollama native endpoint
-    result = _try_ollama_tags(endpoint)
-    if result:
-        logger.info("Discovered Ollama model: %s", result.name)
         return result
 
     # Nothing found

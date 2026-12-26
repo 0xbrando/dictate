@@ -229,7 +229,7 @@ dictate config set llm_endpoint localhost:1234
 
 Quit and reopen Dictate after changing settings from the terminal. You can also choose **Quality → API Server** and **LLM Endpoint** in the menu.
 
-The server needs an OpenAI-compatible `/v1/chat/completions` endpoint that answers requests for the model `default`, such as one that always serves the model it has loaded. Ollama looks models up by name, so cleanup is skipped there unless you have a model called `default`.
+The server needs an OpenAI-compatible `/v1/chat/completions` endpoint. Dictate asks for the model `default`. If the server has no model by that name, as with Ollama, Dictate uses one that it lists. With Ollama, that is the newest model that can chat, and one that answers without thinking first if you have one. Ollama cloud models are skipped unless you set `DICTATE_ALLOW_REMOTE_API=1`, because they send your text off your Mac.
 
 ### Remote servers
 

@@ -338,6 +338,46 @@ class TestTryOllamaTagsExtended:
         assert result is None
 
 
+def _ollama(*models):
+    """An Ollama server. Its OpenAI list has only names, so it can't tell these models apart."""
+    def urlopen(req, **kwargs):
+        reply = {"models": models} if "/api/tags" in req.full_url else {"data": [{"id": m["name"]} for m in models]}
+        return MockResponse(json.dumps(reply).encode())
+
+    return patch("dictate.llm_discovery.api_urlopen", urlopen)
+
+
+EMBEDDING = {"name": "all-minilm:latest", "capabilities": ["embedding"]}
+THINKING = {"name": "qwen3:0.6b", "capabilities": ["completion", "tools", "thinking"]}
+CHAT = {"name": "qwen2.5:0.5b", "capabilities": ["completion", "tools"]}
+CLOUD = {"name": "gpt-oss:120b", "capabilities": ["completion"], "remote_host": "https://ollama.com"}
+CLOUD_BY_NAME = {"name": "kimi-k2:1t-cloud", "capabilities": ["completion"]}
+
+
+class TestOllamaModelChoice:
+    def test_skips_models_that_cannot_chat(self):
+        with _ollama(EMBEDDING, CHAT):
+            assert discover_llm().name == CHAT["name"]
+
+    def test_prefers_a_model_that_answers_without_thinking(self):
+        with _ollama(THINKING, CHAT):
+            assert discover_llm().name == CHAT["name"]
+        with _ollama(EMBEDDING, THINKING):
+            assert discover_llm().name == THINKING["name"]
+
+    def test_never_picks_a_cloud_model(self, monkeypatch):
+        monkeypatch.delenv("DICTATE_ALLOW_REMOTE_API", raising=False)
+        with _ollama(CLOUD, CLOUD_BY_NAME, CHAT):
+            assert discover_llm().name == CHAT["name"]
+        with _ollama(CLOUD, CLOUD_BY_NAME):
+            assert not discover_llm().is_available
+
+    def test_allows_a_cloud_model_after_opting_in(self, monkeypatch):
+        monkeypatch.setenv("DICTATE_ALLOW_REMOTE_API", "1")
+        with _ollama(CLOUD):
+            assert discover_llm().name == CLOUD["name"]
+
+
 class TestCleanModelName:
     def test_drops_the_owner_tag_and_dashes(self):
         assert _clean_model_name("qwen3-coder:30b") == "qwen3 coder"
@@ -359,8 +399,8 @@ class TestDiscoverLLMExtended:
         assert result.endpoint == DEFAULT_ENDPOINT
         assert result.name == "test-model"
 
-    def test_openai_success_no_ollama_needed(self):
-        """Test OpenAI endpoint success means Ollama not tried."""
+    def test_other_servers_use_the_openai_list(self):
+        """Servers without Ollama's own list still work."""
         openai_response = json.dumps({
             "data": [{"id": "openai-model", "object": "model"}]
         }).encode()
@@ -372,7 +412,7 @@ class TestDiscoverLLMExtended:
             mock_calls.append(url)
             if "/v1/models" in url:
                 return MockResponse(openai_response)
-            raise Exception("Should not reach Ollama")
+            raise Exception("Not an Ollama server")
 
         with patch("dictate.llm_discovery.api_urlopen", mock_urlopen):
             result = discover_llm("localhost:11434")

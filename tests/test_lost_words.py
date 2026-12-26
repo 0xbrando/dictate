@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -99,6 +100,54 @@ def test_the_server_is_given_room_for_text_without_spaces():
     with patch("dictate.transcribe.api_urlopen", return_value=_api_reply(JAPANESE, "stop")) as urlopen:
         assert cleaner.cleanup(JAPANESE) == JAPANESE
     assert json.loads(urlopen.call_args.args[0].data)["max_tokens"] >= len(JAPANESE)
+
+
+class _Server:
+    """Answers only for the models it has, as Ollama does."""
+
+    def __init__(self, *models):
+        self.models = list(models)
+        self.asked = []
+
+    def __call__(self, req, timeout):
+        reply = MagicMock()
+        if req.data is None:
+            tags = {"models": [{"name": name} for name in self.models]}
+            reply.__enter__.return_value.read.return_value = json.dumps(tags).encode()
+            return reply
+        self.asked.append(json.loads(req.data)["model"])
+        if self.asked[-1] not in self.models:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        return _api_reply("Hello there.", "stop")
+
+    def clean(self, cleaner):
+        self.asked.clear()
+        with patch("dictate.transcribe.api_urlopen", self), patch("dictate.llm_discovery.api_urlopen", self), \
+                patch("time.sleep"):
+            return cleaner.cleanup("hello there")
+
+
+def test_a_server_that_wants_a_model_name_gets_one():
+    server, cleaner = _Server("qwen2.5:0.5b"), APITextCleaner(LLMConfig(backend=LLMBackend.API))
+    assert server.clean(cleaner) == "Hello there."
+    assert server.asked == ["default", "qwen2.5:0.5b"]
+    server.clean(cleaner)
+    assert server.asked == ["qwen2.5:0.5b"]  # remembered
+    server.models = ["llama3.2:3b"]  # the user swapped models
+    assert server.clean(cleaner) == "Hello there."
+    assert not cleaner._last_cleanup_failed
+
+
+def test_a_server_that_answers_to_default_is_never_asked_for_another_model():
+    server = _Server("big-model", "default")
+    server.clean(APITextCleaner(LLMConfig(backend=LLMBackend.API)))
+    assert server.asked == ["default"]
+
+
+def test_a_server_with_no_models_leaves_the_text_alone():
+    server, cleaner = _Server(), APITextCleaner(LLMConfig(backend=LLMBackend.API))
+    assert server.clean(cleaner) == "hello there"
+    assert cleaner._last_cleanup_failed
 
 
 @pytest.mark.parametrize("spoken, reply, typed", [
