@@ -97,7 +97,7 @@ Run `dictate config set ptt_key cmd_r` to use Right Command. Replace `ptt_key` a
 | `ptt_key` | ctrl_l, ctrl_r, cmd_r, alt_l, alt_r |
 | `command_key` | none, alt_r, alt_l, cmd_r, ctrl_r |
 | `llm_cleanup`, `advanced_mode` | on, off |
-| `sound` | soft_pop, chime, warm, click, marimba, simple |
+| `sound` | 0 (Soft Pop), 1 (Chime), 2 (Warm Harmonic), 3 (Subtle Click), 4 (Marimba), 5 (Simple Beep), 6 (None) |
 | `llm_endpoint` | A local address such as localhost:11434 |
 | `api_model` | The name of a local model or default |
 | `device_id` | A number from `dictate devices` or auto |

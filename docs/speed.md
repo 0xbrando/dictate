@@ -22,3 +22,15 @@ afconvert -f WAVE -d LEI16@16000 -c 1 sample.aiff sample.wav
 ```
 
 Pass the absolute path to `dictate-stt serve --model-version v3` as one JSON line per request, for example `{"path":"/tmp/sample.wav"}`. Wait for `{"ready":true}` before starting the timer. The helper's own `duration_ms` measures a narrower interval. Use a monotonic timer around the request and response to compare with the table.
+
+## Memory
+
+I ran the sample sentence above through `TranscriptionPipeline` on an M5 Max. Each setting ran once in a fresh Python process with cached models and `HF_HUB_OFFLINE=1`. I called `preload_models()` and then `process()` with the 16 kHz samples. All three runs returned the same sentence.
+
+| MLX Parakeet v3 with | Peak memory footprint in bytes |
+| --- | ---: |
+| Cleanup disabled | 2,647,099,768 |
+| Qwen2.5 1.5B 4-bit | 4,050,537,952 |
+| Qwen3.5 2B 4-bit | 4,320,972,592 |
+
+I used the **peak memory footprint** reported by macOS `/usr/bin/time -l`, including model loading. The README rounds to decimal GB. This measures the Python process with speech and cleanup in the same process. It excludes the menu, microphone capture, other apps and the operating system. The Swift helper runs separately, so the speed results above use a different setup. Longer recordings and different models can change memory use.
