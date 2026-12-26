@@ -1,6 +1,8 @@
 # Dictate images
 
-[studio.png](studio.png) illustrates a two-Mac setup. [terminal.png](terminal.png) renders the launch output with cached models and the default key. Refresh it when the shortcuts or launch instructions change.
+[Desk microphone](desk-mic.jpg) is a wide crop of [Erick Chévez’s photograph on Unsplash](https://unsplash.com/photos/a-microphone-sitting-next-to-a-laptop-computer-fx5kOmJ2wjU). The photo is available under the [Unsplash License](https://unsplash.com/license).
+
+[terminal.png](terminal.png) renders the launch output with cached models and the default key. Refresh it when the shortcuts or launch instructions change.
 
 [menubar-icon.png](menubar-icon.png) shows the waveform on the left of the Mac menu bar. The [README](../README.md) uses it to help people find Dictate. The app draws its own waveform in [icons.py](../dictate/icons.py).
 
