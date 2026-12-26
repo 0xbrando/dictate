@@ -91,6 +91,7 @@ _dictate_config_set_value() {
         llm_cleanup) _values 'toggle' on off ;;
         sound) _describe 'sound preset' _dictate_sound_values ;;
         llm_endpoint) _message 'host:port (e.g., localhost:11434)' ;;
+        api_model) _message 'model name (e.g., qwen2.5:3b), or default' ;;
         advanced_mode) _values 'toggle' on off ;;
         device_id) _values 'input device' auto default system none ;;
     esac
@@ -107,6 +108,7 @@ _dictate_config_keys=(
     'llm_cleanup:Enable LLM text cleanup'
     'sound:Sound feedback preset'
     'llm_endpoint:LLM API endpoint (host\:port)'
+    'api_model:Model name to ask the LLM endpoint for'
     'advanced_mode:Enable advanced mode in menu bar'
     'device_id:Audio input device id'
 )

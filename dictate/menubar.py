@@ -249,6 +249,8 @@ class DictateMenuBarApp(rumps.App):
         default_item.state = self._prefs.device_id is None
         default_item._device_index = None  # type: ignore[attr-defined]
         mic_menu.add(default_item)
+        if self._prefs.device_id is None and self._prefs.device_name:
+            mic_menu.add(rumps.MenuItem(f"{self._prefs.device_name} (not connected)"))
         if devices:
             mic_menu.add(None)
 
@@ -592,7 +594,7 @@ class DictateMenuBarApp(rumps.App):
 
     def _on_mic_select(self, sender: rumps.MenuItem) -> None:
         idx = sender._device_index  # type: ignore[attr-defined]
-        self._prefs.device_id = idx
+        self._prefs.select_device(idx)
         self._prefs.save()
         self._apply_prefs()
         self._build_menu()
@@ -926,6 +928,7 @@ class DictateMenuBarApp(rumps.App):
         self._config.llm.model_choice = self._prefs.llm_model
         self._config.llm.backend = self._prefs.backend
         self._config.llm.api_url = self._prefs.validated_api_url
+        self._config.llm.api_model = self._prefs.api_model
         self._config.llm.enabled = self._prefs.llm_cleanup
         self._config.llm.writing_style = self._prefs.writing_style
         self._config.llm.dictionary = Preferences.load_dictionary() or None

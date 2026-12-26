@@ -164,7 +164,12 @@ class TestDaemonize:
 
 
 class TestRunUpdate:
-    """Covers _run_update: pip upgrade, GitHub fallback, check-only, restart."""
+    """Covers _run_update: pip upgrade, --github, check-only, restart."""
+
+    @pytest.fixture(autouse=True)
+    def _has_pip(self):
+        with patch("dictate.menubar_main.find_spec"):
+            yield
 
     @patch("dictate.menubar_main.subprocess.Popen")
     @patch("dictate.menubar_main.time.sleep")
@@ -180,32 +185,22 @@ class TestRunUpdate:
         result = _run_update()
         assert result == 0
 
-    @patch("dictate.menubar_main.subprocess.Popen")
-    @patch("dictate.menubar_main.time.sleep")
     @patch("dictate.menubar_main.subprocess.run")
-    def test_pypi_fails_github_fallback(self, mock_run, mock_sleep, mock_popen):
-        """PyPI fails → falls back to GitHub install."""
-        mock_run.side_effect = [
-            MagicMock(returncode=1, stdout="", stderr="not found"),  # pip install (PyPI) fails
-            MagicMock(returncode=0, stdout="", stderr=""),   # pip install (GitHub) succeeds
-            MagicMock(returncode=0, stdout="2.5.0\n", stderr=""),  # version check
-            MagicMock(returncode=0, stdout="\n", stderr=""),  # pgrep (no running instance)
-        ]
-        result = _run_update()
-        assert result == 0
-        # Should have tried pip twice (PyPI then GitHub)
-        calls = mock_run.call_args_list
-        # First call: pip install --upgrade dictate-mlx
-        assert "dictate-mlx" in str(calls[0])
-        # Second call: pip install from git+https://github.com/
-        assert "git+" in str(calls[1])
+    def test_failed_update_never_installs_unreleased_code(self, mock_run, capsys):
+        """A failed pip stops there and shows why. GitHub's main branch needs --github."""
+        mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="No matching distribution")
+        assert _run_update() == 1
+        mock_run.assert_called_once()
+        assert "No matching distribution" in capsys.readouterr().out
 
+    @pytest.mark.parametrize("check_only", [True, False])
     @patch("dictate.menubar_main.subprocess.run")
-    def test_both_fail(self, mock_run):
-        """Both PyPI and GitHub fail → returns 1."""
-        mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="error")
-        result = _run_update()
-        assert result == 1
+    def test_copy_without_pip_names_the_right_command(self, mock_run, check_only, capsys):
+        """Homebrew and uv copies have no pip."""
+        with patch("dictate.menubar_main.find_spec", return_value=None):
+            assert _run_update(check_only=check_only) == 1
+        mock_run.assert_not_called()
+        assert "brew upgrade dictate" in capsys.readouterr().out
 
     @patch("dictate.menubar_main.subprocess.run", side_effect=Exception("pip broken"))
     def test_exception_returns_1(self, mock_run):
@@ -240,13 +235,11 @@ class TestRunUpdate:
         assert "update" in captured.out.lower()
 
     @patch("dictate.menubar_main.subprocess.run")
-    def test_check_only_not_on_pypi(self, mock_run, capsys):
-        """--check when not on PyPI shows GitHub instructions."""
+    def test_check_only_failure(self, mock_run, capsys):
+        """A failed check says so, and doesn't claim that Dictate isn't on PyPI."""
         mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="")
-        result = _run_update(check_only=True)
-        assert result == 0
-        captured = capsys.readouterr()
-        assert "github" in captured.out.lower()
+        assert _run_update(check_only=True) == 0
+        assert "Could not check PyPI" in capsys.readouterr().out
 
     @patch("dictate.menubar_main.subprocess.Popen")
     @patch("dictate.menubar_main.time.sleep")

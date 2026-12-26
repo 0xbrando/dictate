@@ -8,7 +8,7 @@ _dictate_completions() {
 
     local commands="config stats status doctor devices update"
     local config_subcmds="show set reset path"
-    local config_keys="writing_style quality stt input_language output_language ptt_key command_key llm_cleanup sound llm_endpoint advanced_mode device_id"
+    local config_keys="writing_style quality stt input_language output_language ptt_key command_key llm_cleanup sound llm_endpoint api_model advanced_mode device_id"
     local writing_styles="clean professional bullets email slack technical tweet raw"
     local quality_values="0 1 2 3 api fast balanced quality"
     local stt_values="0 1 2 3 ane qwen3-asr parakeet whisper"

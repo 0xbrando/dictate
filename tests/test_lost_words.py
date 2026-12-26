@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -92,6 +93,16 @@ def test_a_server_reply_that_stops_partway_is_not_used(first_try):
     with patch("dictate.transcribe.api_urlopen", side_effect=replies), patch("time.sleep"):
         assert cleaner.cleanup(ENGLISH) == ENGLISH
     assert cleaner._last_cleanup_failed
+
+
+@pytest.mark.parametrize("config, name", [({}, "default"), ({"api_model": "qwen2.5:3b"}, "qwen2.5:3b")])
+def test_the_server_is_only_asked_for_the_model_you_chose(config, name):
+    """Guessing one could send text to a cloud model, or replace your words with an unrelated reply."""
+    cleaner = APITextCleaner(LLMConfig(backend=LLMBackend.API, **config))
+    error = urllib.error.HTTPError("http://localhost", 404, "Not Found", {}, None)
+    with patch("dictate.transcribe.api_urlopen", side_effect=error) as urlopen, patch("time.sleep"):
+        assert cleaner.cleanup("hello there") == "hello there"
+    assert {json.loads(c.args[0].data)["model"] for c in urlopen.call_args_list} == {name}
 
 
 def test_the_server_is_given_room_for_text_without_spaces():
