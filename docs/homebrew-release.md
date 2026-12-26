@@ -7,7 +7,7 @@ The [Homebrew formula](../Formula/dictate.rb) lives in this repository. It insta
 1. Set the same version in `pyproject.toml` and `dictate/__init__.py`.
 2. Move the unreleased notes in [the changelog](../CHANGELOG.md) under that version.
 3. Run `python -m pytest tests/ -q`.
-4. Build the helper with `swift build -c release --package-path swift-stt`.
+4. Build the helper with `swift build --disable-automatic-resolution -c release --package-path swift-stt`.
 5. Build the wheel and source archive with `python -m build` in a clean checkout.
 6. Run `python -m twine check dist/*`.
 7. Install the wheel in a fresh virtual environment.
@@ -43,9 +43,25 @@ Confirm that the tap and PyPI both install the intended version before announcin
 
 The supported Homebrew install uses the formula. A cask still needs a signed, notarized app with a working speech helper.
 
-1. Install managed Python with `uv python install 3.12`. Run `scripts/build-app.sh` with an empty `OUTPUT_DIR` (default `dist`). It builds the helper, embeds Python, checks the app and creates a local test DMG. For distribution, set `SIGN_IDENTITY` to a Developer ID Application identity and `NOTARY_PROFILE` to a configured notarytool Keychain profile before building.
-2. Test `open dist/Dictate.app` and check that the app finds the helper.
-3. After signing, notarization and clean-machine testing, attach the final DMG to the GitHub release.
-4. Compute its checksum with `shasum -a 256 dist/Dictate-vX.Y.Z-arm64.dmg`.
-5. Put the version and checksum in the proposed `Cask/dictate.rb`.
-6. Test `brew install --cask ./Cask/dictate.rb` before documenting a cask install.
+Build from a clean checkout of the reviewed tag. Keep the signing key in Keychain. Never put credentials in the repository or pass an Apple password to the build script.
+
+1. Install managed Python with `uv python install 3.12`.
+2. Run `scripts/build-app.sh` with an empty output directory. The default is `dist`. Without signing settings this creates a local test image only.
+3. Mount the image and drag Dictate into Applications on a clean test Mac. Check first launch, model setup, the shortcut, microphone access and pasting. Test the Neural Engine helper too.
+4. For distribution, set `SIGN_IDENTITY` to the [Developer ID Application](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) identity and `NOTARY_PROFILE` to the Keychain profile for [notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+5. Run `OUTPUT_DIR=dist/release scripts/build-app.sh`. This compiles the helper from the locked Swift dependencies, signs the app and submits the disk image to Apple. Wait for ticket validation and Gatekeeper assessment to pass.
+6. Test the downloaded image on a clean Mac. Confirm that Gatekeeper accepts the app without an override.
+7. Publish the verified image and its SHA-256 checksum together. Use that checksum when testing a Homebrew cask.
+
+### Updating Mac dependencies
+
+Review the changes to the pinned versions and hashes in `scripts/mac/` before building. Generate the runtime lock on Apple Silicon from the project dependencies and AVFoundation. The build lock covers setuptools and wheel in a separate environment.
+
+```sh
+printf 'pyobjc-framework-AVFoundation\n' | uv pip compile --python 3.12 --generate-hashes --no-header --no-annotate --upgrade pyproject.toml - -o scripts/mac/requirements.lock
+printf 'setuptools>=84.1.0\nwheel\n' | uv pip compile --python 3.12 --generate-hashes --no-header --no-annotate --upgrade - -o scripts/mac/build.lock
+uvx pip-audit --disable-pip --require-hashes -r scripts/mac/build.lock
+uvx pip-audit --disable-pip --require-hashes -r scripts/mac/requirements.lock
+```
+
+Repeat the build and first-launch checks whenever a lock changes.
