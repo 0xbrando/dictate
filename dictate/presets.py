@@ -351,24 +351,23 @@ class Preferences:
     def select_device(self, device_id: int | None) -> None:
         """Choose a microphone, or None to follow the macOS default."""
         self.device_id = device_id
-        self.device_name = None
-        self._find_microphone()
+        self.device_name = (self._microphone_names() or {}).get(device_id)
+
+    @staticmethod
+    def _microphone_names() -> dict[int | None, str] | None:
+        try:
+            from dictate.audio import list_input_devices
+            return {dev.index: dev.name for dev in list_input_devices()}
+        except Exception:
+            logger.warning("Could not list microphones", exc_info=True)
+            return None
 
     def _find_microphone(self) -> None:
         """Match the saved microphone's name to its current number."""
-        if self.device_id is None and self.device_name is None:
-            return
-        try:
-            from dictate.audio import list_input_devices
-            names = {dev.index: dev.name for dev in list_input_devices()}
-        except Exception:
-            logger.warning("Could not list microphones", exc_info=True)
-            return
         if self.device_name is None:
-            self.device_name = names.get(self.device_id)
-            if self.device_name is not None:
-                self.save()
-        elif names.get(self.device_id) != self.device_name:
+            return  # a number with no name was saved before 2.5.6, so the menu bar app asks about it
+        names = self._microphone_names()
+        if names is not None and names.get(self.device_id) != self.device_name:
             self.device_id = next((i for i, name in names.items() if name == self.device_name), None)
             if self.device_id is None:
                 logger.warning("%s is not connected, using the macOS default", self.device_name)
