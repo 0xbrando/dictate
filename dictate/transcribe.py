@@ -1068,6 +1068,13 @@ class TranscriptionPipeline:
     def _pick_cleaner(self, word_count: int) -> "TextCleaner | APITextCleaner":
         """Route short messages to the fast local model, long ones to API."""
         if self._fast_cleaner and word_count <= SMART_ROUTING_THRESHOLD:
+            # The menu updates the main config in place. Keep the cached model
+            # but use the current preferences for each short dictation.
+            local = self._fast_cleaner._config
+            local.enabled = self._llm_config.enabled
+            local.output_language = self._llm_config.output_language
+            local.writing_style = self._llm_config.writing_style
+            local.dictionary = self._llm_config.dictionary
             return self._fast_cleaner
         return self._cleaner
 
