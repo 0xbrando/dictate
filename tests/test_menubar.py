@@ -2083,6 +2083,8 @@ def test_practice_never_pastes_or_enters_history(mock_app, destination):
     assert not mock_app._recent
     if mock_app._welcome is not None:
         assert mock_app._welcome.transcript == ("Only here" if destination == "open" else "")
+        if destination == "open":
+            assert mock_app._welcome.last_result.endswith(" ms")
 
 
 def test_desktop_shortcut_recovers_after_permission_and_dead_listener(mock_app):

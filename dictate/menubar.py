@@ -167,6 +167,7 @@ class DictateMenuBarApp(rumps.App):
             elif kind == "practice":
                 if self._welcome is not None and int(msg[1]) == self._welcome_id:
                     self._welcome.transcript = msg[2]
+                    self._welcome.last_result = msg[3]
             elif kind == "recent":
                 self._recent.insert(0, str(msg[1]))
                 self._recent = self._recent[:MAX_RECENT_ITEMS]
@@ -880,7 +881,11 @@ class DictateMenuBarApp(rumps.App):
         self._build_menu()
 
     def _on_sound_select(self, sender: rumps.MenuItem) -> None:
-        idx = sender._sound_index  # type: ignore[attr-defined]
+        self._set_sound(sender._sound_index)  # type: ignore[attr-defined]
+
+    def _set_sound(self, idx: int) -> None:
+        if self._is_recording:
+            return
         self._prefs.sound_preset = idx
         self._prefs.save()
         self._apply_prefs()
@@ -1137,7 +1142,7 @@ class DictateMenuBarApp(rumps.App):
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
 
-    # ── Keyboard listener (pynput — own CFRunLoop thread) ──────────
+    # ── Keyboard listener (AppKit) ──────────
 
     def _check_shortcut(self) -> None:
         from dictate.output import _accessibility_trusted
@@ -1160,9 +1165,9 @@ class DictateMenuBarApp(rumps.App):
             if self._is_recording:
                 self._stop_recording()
         elif listener is None or not listener.is_alive():
-            # pynput can exit without raising when macOS refuses its event tap.
             issue = "Starting shortcut…" if listener is None else "Shortcut unavailable · Open setup"
             if listener is not None:
+                listener.stop()
                 self._next_shortcut_check = now + 5
                 if self._is_recording:
                     self._recording_locked = self._ptt_held = False
@@ -1219,7 +1224,6 @@ class DictateMenuBarApp(rumps.App):
                     self._stop_recording()
 
         self._listener = ShortcutListener(on_press=on_press, on_release=on_release)
-        self._listener.daemon = True
         self._listener.start()
 
     # ── Recording ──────────────────────────────────────────────────
@@ -1251,6 +1255,8 @@ class DictateMenuBarApp(rumps.App):
             self._post_ui("status", "Mic error — check connection")
             return
         self._is_recording = True
+        if self._practice_id:
+            self._post_ui("practice", str(self._practice_id), "", "")
         self._rms_history = deque([0.0] * 5, maxlen=5)
         self._post_ui("status", "Recording (Space to lock)")
         try:
@@ -1317,10 +1323,11 @@ class DictateMenuBarApp(rumps.App):
         if pipeline is None:
             return
         try:
+            started = time.perf_counter()
             text = pipeline.process(audio)
             if practice_id:
-                if text:
-                    self._post_ui("practice", str(practice_id), text)
+                elapsed = round((time.perf_counter() - started) * 1000)
+                self._post_ui("practice", str(practice_id), text or "", f"{elapsed} ms")
             elif text:
                 output_succeeded = self._emit_output(text)
                 # Record usage stats

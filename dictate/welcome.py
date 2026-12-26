@@ -12,7 +12,7 @@ from HIServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPromp
 from dictate.config import is_model_cached
 from dictate.model_download import get_model_size_gb
 from dictate.output import _accessibility_trusted
-from dictate.presets import PREFS_DIR, PTT_KEYS, QUALITY_PRESETS, detect_chip
+from dictate.presets import PREFS_DIR, PTT_KEYS, QUALITY_PRESETS, SOUND_PRESETS, detect_chip
 
 COMPLETED = PREFS_DIR / "welcome-complete"
 
@@ -30,9 +30,11 @@ class Welcome(A.NSObject):
     @objc.python_method
     def show(self, app):
         self.app = app
-        self.step = 1
+        self.step = 2 if mic_allowed() and _accessibility_trusted() else 1
         self.waiting = False
         self.transcript = ""
+        self.last_result = ""
+        self.previous_result = ""
         self.next_check = 0
         self.window = A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (520, 516)), A.NSWindowStyleMaskTitled | A.NSWindowStyleMaskClosable |
@@ -114,19 +116,35 @@ class Welcome(A.NSObject):
         self.pages.append(list(content.subviews())[start:])
         start = len(content.subviews())
 
-        label("Hold to talk", 40, 147, 134, 15, 0.3)
-        self.key_choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 340), (306, 32)), False)
+        label("Hold to talk", 40, 139, 134, 15, 0.3)
+        self.key_choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 348), (306, 32)), False)
         self.key_choice.setAccessibilityLabel_("Push-to-talk key")
         for key_id, title in PTT_KEYS:
             self.key_choice.addItemWithTitle_(title + (" · Recommended" if key_id == "ctrl_l" else ""))
         self.key_choice.setTarget_(self)
         self.key_choice.setAction_("selectKey:")
         content.addSubview_(self.key_choice)
-        self.tip = label("", 40, 193, 440, 16, 0.3, height=26)
-        self.sample = label("", 40, 223, 440, 16, height=65)
-        label("In any app", 40, 295, 440, 15, 0.3)
-        self.instructions = label("", 40, 324, 440, 14, height=62)
-        label("Practice stays out of Recent and your clipboard.", 40, 393, 440, 13, secondary=True)
+        label("Sound", 40, 178, 134, 15, 0.3)
+        self.sound_choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 309), (306, 32)), False)
+        self.sound_choice.setAccessibilityLabel_("Recording sound")
+        for sound in SOUND_PRESETS:
+            self.sound_choice.addItemWithTitle_(sound.label if sound.start_hz else "Silent")
+        self.sound_choice.setTarget_(self)
+        self.sound_choice.setAction_("selectSound:")
+        content.addSubview_(self.sound_choice)
+        box = A.NSBox.alloc().initWithFrame_(((38, 188), (444, 110)))
+        box.setBoxType_(A.NSBoxCustom)
+        box.setCornerRadius_(12)
+        box.setBorderWidth_(1)
+        box.setBorderColor_(A.NSColor.separatorColor())
+        box.setFillColor_(A.NSColor.controlBackgroundColor())
+        content.addSubview_(box)
+        self.tip = label("", 54, 230, 412, 14, 0.3, height=23)
+        self.sample = label("", 54, 256, 412, 16, height=65)
+        self.sample.setAccessibilityLabel_("Practice transcript")
+        self.instructions = label("", 40, 339, 440, 13, height=49)
+        label("Practice stays out of Recent and your clipboard.", 40, 395, 440, 13, secondary=True)
+        self.compare = button("Compare models", "back:", 450, 159, 153)
         self.pages.append(list(content.subviews())[start:])
         self.chip = detect_chip()
         self.refresh()
@@ -154,7 +172,7 @@ class Welcome(A.NSObject):
         for index, page in enumerate(self.pages, 1):
             for view in page:
                 view.setHidden_(index != self.step)
-        self.back.setHidden_(self.step == 1)
+        self.back.setHidden_(self.step != 2)
         self.back.setEnabled_(not app._is_recording)
         self.skip.setEnabled_(not app._is_recording)
         self.done.setEnabled_(not app._is_recording)
@@ -184,22 +202,43 @@ class Welcome(A.NSObject):
             self.update_models()
         else:
             self.done.setTitle_("Finish")
-            self.key_choice.setEnabled_(not app._is_recording and not app._ptt_held)
+            busy = app._is_recording or app._ptt_held
+            self.compare.setEnabled_(not busy)
+            self.key_choice.setEnabled_(not busy)
+            self.sound_choice.setEnabled_(not busy)
+            self.sound_choice.selectItemAtIndex_(app._prefs.sound_preset)
             self.key_choice.selectItemAtIndex_(next((i for i, (k, _) in enumerate(PTT_KEYS) if k == app._prefs.ptt_key), 0))
-            self.instructions.setStringValue_(f"Click where you want to type. Hold {key}, speak, then let go to paste. Find Dictate in the menu bar.")
+            current = QUALITY_PRESETS[app._prefs.quality_preset].label
+            if not app._prefs.llm_cleanup or app._prefs.writing_style == "raw" or not app._pipeline.cleanup_available:
+                current = "Speech only"
+            result = f"{current} · {self.last_result}" if self.last_result else current
+            note = f"After setup, click where you want to type. Hold {key}, speak and release to paste."
             if app._is_recording:
-                title = "Listening…"
+                title = f"{key} detected · Listening…"
                 sample = f"Tap {key} to stop." if app._recording_locked else f"Release {key} to see your words here."
+            elif app._status_item.title.startswith("○ Mic error"):
+                title, sample = "Microphone unavailable", "Check your input device in the waveform menu."
             elif self.transcript:
-                title, sample = "Your first dictation", self.transcript
+                title, sample = result, self.transcript
+                note = "Processing time for this clip. Choose Compare models and repeat the same sentence."
+                if self.previous_result:
+                    note = f"Previous clip · {self.previous_result}. Times include speech recognition and cleanup."
+            elif self.last_result:
+                title, sample = "No words returned", f"Hold {key} and try another sentence."
             elif app._shortcut_issue:
-                title, sample = "Checking your shortcut", "If the shortcut doesn’t start, quit and reopen Dictate and check Input Monitoring."
+                title, sample = "Checking your shortcut", "Check Accessibility and Input Monitoring in System Settings."
             elif not app._audio:
                 title, sample = "No microphone found", "Connect a microphone and try again."
             else:
                 title, sample = f"Hold {key} and say", "“Can we move the meeting to Friday?”"
+                if self.previous_result:
+                    note = f"Previous clip · {self.previous_result}. Repeat the same sentence to compare."
+            self.instructions.setStringValue_(note)
             self.tip.setStringValue_(title)
             self.sample.setStringValue_(sample)
+
+    def selectSound_(self, sender):
+        self.app._set_sound(sender.indexOfSelectedItem())
 
     def selectKey_(self, sender):
         self.app._set_ptt_key(PTT_KEYS[sender.indexOfSelectedItem()][0])
@@ -277,6 +316,9 @@ class Welcome(A.NSObject):
         self.models.setStringValue_(status.removesuffix(" · Click to retry"))
 
     def back_(self, sender):
+        if self.step == 3 and self.transcript:
+            self.previous_result = self.tip.stringValue()
+            self.transcript = self.last_result = ""
         self.waiting = False
         self.step = max(1, self.step - 1)
         self.next_check = 0
@@ -328,6 +370,6 @@ class Welcome(A.NSObject):
             self.app._begin_startup()
         self.app._welcome = None
         self.app = None
-        self.transcript = ""
+        self.transcript = self.previous_result = self.last_result = ""
         self.sample.setStringValue_("")
         self.window.setDelegate_(None)

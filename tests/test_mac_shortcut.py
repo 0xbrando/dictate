@@ -8,7 +8,8 @@ import pytest
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS event tap")
 def test_shortcut_worker_uses_physical_keys_without_layout_lookup():
     subprocess.run([sys.executable, "-c", """
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
+from AppKit import NSEvent
 import Quartz as q
 from dictate.shortcut import ShortcutListener, keyboard
 
@@ -34,12 +35,20 @@ def check():
         ]:
             event = q.CGEventCreateKeyboardEvent(None, code, True)
             q.CGEventSetFlags(event, mask)
-            listener._handle_message(None, kind, event, None, False)
+            q.CGEventSetType(event, kind)
+            native = NSEvent.eventWithCGEvent_(event)
+            if key in (keyboard.Key.ctrl_l, keyboard.Key.alt_l):
+                assert listener._local_event(native) is native
+            else:
+                listener._event(native)
     return None
 
 # Exercise the real worker without capturing or posting any system events.
-with patch.object(listener, '_create_event_tap', check):
+with patch('dictate.shortcut.NSEvent') as monitor:
     listener.start()
+    check()
+    listener.stop()
+    assert monitor.removeMonitor_.call_count == 2
     listener.join(4)
 assert events == expected and len(events) == 15, events
 """], check=True, timeout=15)

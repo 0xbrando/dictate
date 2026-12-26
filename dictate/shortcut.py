@@ -1,75 +1,63 @@
-"""Mac push-to-talk uses physical keys and never needs typed characters."""
+"""Receive physical shortcuts in Dictate and other apps without reading text."""
 import queue
 import threading
 
+from AppKit import NSEvent, NSEventMaskFlagsChanged, NSEventMaskKeyDown, NSEventTypeKeyDown
 from pynput import keyboard
-from pynput._util.darwin import ListenerMixin
-from Quartz import (
-    CGEventGetFlags,
-    CGEventGetIntegerValueField,
-    CGEventMaskBit,
-    CGEventTapEnable,
-    CGEventTapIsEnabled,
-    kCGEventFlagsChanged,
-    kCGEventKeyDown,
-    kCGEventTapDisabledByTimeout,
-    kCGKeyboardEventKeycode,
-)
+from Quartz import kCGEventFlagMaskAlternate, kCGEventFlagMaskCommand, kCGEventFlagMaskControl
 
 
-class ShortcutListener(keyboard.Listener):
-    _EVENTS = CGEventMaskBit(kCGEventFlagsChanged) | CGEventMaskBit(kCGEventKeyDown)
-    _keys = {
-        key.value.vk: key for key in (
-            keyboard.Key.ctrl_l, keyboard.Key.ctrl_r, keyboard.Key.cmd_r,
-            keyboard.Key.alt_l, keyboard.Key.alt_r, keyboard.Key.space,
+class ShortcutListener(threading.Thread):
+    _modifiers = {
+        key.value.vk: (key, mask) for key, mask in (
+            (keyboard.Key.ctrl_l, kCGEventFlagMaskControl),
+            (keyboard.Key.ctrl_r, kCGEventFlagMaskControl),
+            (keyboard.Key.cmd_r, kCGEventFlagMaskCommand),
+            (keyboard.Key.alt_l, kCGEventFlagMaskAlternate),
+            (keyboard.Key.alt_r, kCGEventFlagMaskAlternate),
         )
     }
-    _tap = None
 
-    def _create_event_tap(self):
-        self._tap = super()._create_event_tap()
-        return self._tap
+    def __init__(self, on_press, on_release):
+        super().__init__(daemon=True)
+        self.on_press = on_press
+        self.on_release = on_release
+        self._actions = queue.SimpleQueue()
+        self._local = self._global = None
+
+    def start(self):
+        # AppKit delivers events to exactly one monitor depending on focus.
+        mask = NSEventMaskFlagsChanged | NSEventMaskKeyDown
+        self._local = NSEvent.addLocalMonitorForEventsMatchingMask_handler_(mask, self._local_event)
+        self._global = NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(mask, self._event)
+        super().start()
 
     def enabled(self):
-        tap = self._tap
-        return tap is not None and self._worker.is_alive() and CGEventTapIsEnabled(tap)
+        return self._local is not None and self._global is not None
 
-    def _run(self):
-        # Audio startup can exceed the macOS event tap deadline.
-        self._actions = queue.SimpleQueue()
-        self._worker = threading.Thread(target=self._dispatch, daemon=True)
-        self._worker.start()
-        try:
-            # The keyboard wrapper queries the layout off the main queue and
-            # crashes in HIToolbox. Physical keys only need the Quartz loop.
-            ListenerMixin._run(self)
-        finally:
-            self._tap = None
-            self._actions.put(None)
-            self._worker.join(timeout=1)
+    def stop(self):
+        for monitor in (self._local, self._global):
+            if monitor is not None:
+                NSEvent.removeMonitor_(monitor)
+        self._local = self._global = None
+        self._actions.put(None)
 
-    def _dispatch(self):
+    def run(self):
+        # Keep microphone setup off the AppKit main thread.
         while (action := self._actions.get()) is not None:
-            callback, key, injected = action
-            callback(key, injected)
+            callback, key = action
+            callback(key)
 
-    def _handle_message(self, proxy, kind, event, refcon, injected=False):
-        if kind == kCGEventTapDisabledByTimeout:
-            if self._tap is not None:
-                CGEventTapEnable(self._tap, True)
-            return
-        if kind not in (kCGEventFlagsChanged, kCGEventKeyDown):
-            return
-        key = self._keys.get(CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode))
-        if key is None:
-            return
-        if kind == kCGEventKeyDown:
-            if key != keyboard.Key.space:
-                return
-            callback = self.on_press
-        elif key == keyboard.Key.space:
-            return
-        else:
-            callback = self.on_press if CGEventGetFlags(event) & self._MODIFIER_FLAGS[key] else self.on_release
-        self._actions.put((callback, key, injected))
+    def _local_event(self, event):
+        self._event(event)
+        return event
+
+    def _event(self, event):
+        code = event.keyCode()
+        if event.type() == NSEventTypeKeyDown:
+            if code == keyboard.Key.space.value.vk and not event.isARepeat():
+                self._actions.put((self.on_press, keyboard.Key.space))
+        elif code in self._modifiers:
+            key, flag = self._modifiers[code]
+            callback = self.on_press if event.modifierFlags() & flag else self.on_release
+            self._actions.put((callback, key))
