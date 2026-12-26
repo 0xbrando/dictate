@@ -8,8 +8,8 @@ import os
 import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from urllib.parse import urlparse
 
+from dictate.api_http import is_local_url, local_endpoint
 from dictate.config import LLMBackend, LLMModel, STTEngine
 from dictate.llm_discovery import _clean_model_name, discover_llm
 
@@ -375,8 +375,7 @@ class Preferences:
     def _refresh_discovery(self) -> None:
         """Refresh the discovered model name from the endpoint."""
         if self.backend == LLMBackend.API:
-            url = self._endpoint_to_api_url(self.llm_endpoint)
-            if not self._is_safe_api_url(url) and os.environ.get("DICTATE_ALLOW_REMOTE_API") != "1":
+            if not local_endpoint(self.llm_endpoint):
                 self._discovered_model = None
                 return
             result = discover_llm(self.llm_endpoint)
@@ -445,76 +444,13 @@ class Preferences:
         idx = max(0, min(self.sound_preset, len(SOUND_PRESETS) - 1))
         return SOUND_PRESETS[idx]
 
-    @staticmethod
-    def _is_safe_api_url(url: str) -> bool:
-        """Only allow localhost API URLs unless explicitly overridden."""
-        try:
-            parsed = urlparse(url)
-            if parsed.scheme not in ("http", "https"):
-                return False
-            host = parsed.hostname or ""
-            return host in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
-        except Exception:
-            return False
-
-    @staticmethod
-    def _endpoint_to_api_url(endpoint: str) -> str:
-        """Normalize a user endpoint into an OpenAI-compatible chat URL."""
-        fallback = "http://localhost:8005/v1/chat/completions"
-        endpoint = endpoint.strip()
-        if not endpoint:
-            return fallback
-
-        if "://" in endpoint:
-            parsed = urlparse(endpoint)
-            if parsed.scheme not in ("http", "https") or not parsed.netloc:
-                return fallback
-            scheme = parsed.scheme
-            netloc = parsed.netloc
-        else:
-            endpoint = endpoint.split("/")[0]
-            parsed = urlparse(f"//{endpoint}")
-            if not parsed.netloc:
-                return fallback
-            host = parsed.hostname or ""
-            scheme = "http" if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") else "https"
-            netloc = parsed.netloc
-
-        return f"{scheme}://{netloc}/v1/chat/completions"
-
     @property
     def validated_api_url(self) -> str:
-        """Get the API URL to use.
-
-        For API backend, uses the endpoint. For local, uses the legacy api_url.
-        """
+        """Never send a transcript to a fallback server the user didn't choose."""
         if self.backend == LLMBackend.API:
-            url = self._endpoint_to_api_url(self.llm_endpoint)
-            # Apply same localhost safety check as legacy path
-            if not self._is_safe_api_url(url):
-                if os.environ.get("DICTATE_ALLOW_REMOTE_API") == "1":
-                    logger.warning(
-                        "Remote API endpoint allowed via DICTATE_ALLOW_REMOTE_API: %s", url
-                    )
-                else:
-                    logger.warning(
-                        "Blocked non-localhost endpoint: %s (set DICTATE_ALLOW_REMOTE_API=1 to override)",
-                        url,
-                    )
-                    return "http://localhost:8005/v1/chat/completions"
-            return url
-
-        # Legacy local backend uses the stored api_url
-        if self._is_safe_api_url(self.api_url):
-            return self.api_url
-        if os.environ.get("DICTATE_ALLOW_REMOTE_API") == "1":
-            logger.warning("Remote API URL allowed via DICTATE_ALLOW_REMOTE_API: %s", self.api_url)
-            return self.api_url
-        logger.warning(
-            "Blocked non-localhost API URL: %s (set DICTATE_ALLOW_REMOTE_API=1 to override)",
-            self.api_url,
-        )
-        return "http://localhost:8005/v1/chat/completions"
+            origin = local_endpoint(self.llm_endpoint)
+            return f"{origin}/v1/chat/completions" if origin else ""
+        return self.api_url if is_local_url(self.api_url) else ""
 
     @property
     def ptt_pynput_key(self) -> "Key":

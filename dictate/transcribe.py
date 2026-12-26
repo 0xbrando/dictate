@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from dictate.config import LLMConfig, WhisperConfig
 
-from dictate.api_http import api_urlopen
+from dictate.api_http import allows_cleanup, api_urlopen, is_local_url
 
 logger = logging.getLogger(__name__)
 
@@ -690,11 +690,7 @@ class TextCleaner:
         thread.join(timeout=LOCAL_LLM_TIMEOUT_SECONDS)
 
         if error_box:
-            error = error_box[0]
-            logger.error(
-                "Local LLM cleanup failed, returning raw text",
-                exc_info=(type(error), error, error.__traceback__),
-            )
+            logger.error("Local cleanup failed (%s), keeping original words", type(error_box[0]).__name__)
             self._last_cleanup_failed = True
             return text
 
@@ -706,7 +702,6 @@ class TextCleaner:
             return text
 
         result = result_box[0]
-        logger.debug("LLM raw result: %r", result[:100] if len(result) > 100 else result)
         self._last_cleanup_failed = False
         return _postprocess(result.strip(), spoken)
 
@@ -728,6 +723,9 @@ class APITextCleaner:
 
     def load_model(self) -> None:
         """No model to load — verify server is reachable."""
+        if not is_local_url(self._config.api_url):
+            logger.warning("Text cleanup needs a server on this Mac")
+            return
         url = self._config.api_url.replace("/chat/completions", "").rstrip("/")
         try:
             req = urllib.request.Request(f"{url}/models", method="GET")
@@ -743,6 +741,11 @@ class APITextCleaner:
 
     def cleanup(self, text: str, output_language: str | None = None) -> str:
         if not self._config.enabled:
+            return text
+
+        if not allows_cleanup(self._config.api_url, self._config.api_model):
+            logger.warning("Skipping cleanup. Choose a local server and model.")
+            self._last_cleanup_failed = True
             return text
 
         system_prompt = self._config.get_system_prompt(output_language)
@@ -792,7 +795,7 @@ class APITextCleaner:
             self._last_cleanup_failed = True
             return text
         except Exception as e:
-            logger.exception("API cleanup failed (%s: %s), returning raw text", type(e).__name__, e)
+            logger.error("API cleanup failed (%s), keeping original words", type(e).__name__)
             self._last_cleanup_failed = True
             return text
 
@@ -922,7 +925,8 @@ class TranscriptionPipeline:
         from dictate.config import LLMBackend, LLMConfig, LLMModel, is_model_cached
 
         if (not llm_config.enabled or llm_config.writing_style == "raw"
-                or llm_config.backend != LLMBackend.API):
+                or llm_config.backend != LLMBackend.API
+                or not allows_cleanup(llm_config.api_url, llm_config.api_model)):
             return None
 
         # Pick the fastest cached local model (prefer instruction models over reasoning)
@@ -1091,7 +1095,6 @@ class TranscriptionPipeline:
 
         word_count = len(raw_text.split())
         logger.info("Transcribed in %.1fs (%d words)", t1 - t0, word_count)
-        logger.debug("Transcription text: %s...", raw_text[:80] if len(raw_text) > 80 else raw_text)
 
         # Smart skip: if LLM is enabled but text already looks clean,
         # skip the expensive LLM round-trip. Translation mode always
@@ -1129,8 +1132,8 @@ class TranscriptionPipeline:
         t2 = time.time()
         try:
             cleaned_text = cleaner.cleanup(raw_text, output_language=output_language).strip()
-        except Exception:
-            logger.exception("Cleanup crashed, using raw transcription")
+        except Exception as exc:
+            logger.error("Cleanup failed (%s), keeping original words", type(exc).__name__)
             cleaner._last_cleanup_failed = True
             cleaned_text = raw_text
         t3 = time.time()
@@ -1152,6 +1155,7 @@ class TranscriptionPipeline:
         self.last_cleanup_failed = failed
 
         if not cleaned_text:
+            self.last_cleanup_failed = True
             logger.info("Cleanup returned empty, using raw transcription")
             cleaned_text = raw_text
 
@@ -1161,9 +1165,6 @@ class TranscriptionPipeline:
                 route,
                 (t3 - t2) * 1000,
                 len(cleaned_text.split()),
-            )
-            logger.debug(
-                "Cleaned text: %s...", cleaned_text[:80] if len(cleaned_text) > 80 else cleaned_text
             )
         else:
             logger.info("No changes needed via %s (%.0fms)", route, (t3 - t2) * 1000)

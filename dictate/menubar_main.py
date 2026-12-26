@@ -16,6 +16,8 @@ import time
 from importlib.util import find_spec
 from pathlib import Path
 
+from dictate.api_http import api_urlopen, local_endpoint
+
 # Disable HuggingFace telemetry — all inference is local
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["DO_NOT_TRACK"] = "1"
@@ -116,7 +118,7 @@ def _config_command(args: list[str]) -> int:
             "type": "int_or_alias",
         },
         "llm_endpoint": {
-            "description": "LLM API endpoint (host:port)",
+            "description": "Local model server (localhost:port)",
             "type": "string",
         },
         "api_model": {
@@ -176,6 +178,12 @@ def _config_command(args: list[str]) -> int:
             print(f"{D}Available keys: {', '.join(CONFIG_KEYS.keys())}{N}", file=sys.stderr)
             return 1
 
+        if key == "llm_endpoint" and not local_endpoint(value):
+            print("Use a server on this Mac, like localhost:11434.", file=sys.stderr)
+            return 1
+        if key == "api_model" and "cloud" in value.lower():
+            print("Choose a local model.", file=sys.stderr)
+            return 1
         prefs = Preferences.load()
         info = CONFIG_KEYS[key]
 
@@ -565,8 +573,10 @@ def _run_doctor() -> int:
             import urllib.error
             url = prefs.validated_api_url.replace("/chat/completions", "/models")
             try:
-                req = urllib.request.urlopen(url, timeout=3)
-                req.close()
+                if not url:
+                    raise urllib.error.URLError("Blocked endpoint")
+                with api_urlopen(urllib.request.Request(url), timeout=3):
+                    pass
                 print(f"  {G}✓{N} LLM endpoint reachable: {prefs.llm_endpoint}")
             except (urllib.error.URLError, OSError):
                 print(f"  {Y}⚠{N} LLM endpoint not reachable: {prefs.llm_endpoint}")
@@ -876,7 +886,7 @@ def _first_time_download() -> None:
         if stt.engine != STTEngine.ANE and not is_model_cached(stt.model):
             needed.append((
                 "Speech recognition",
-                "Understands what you say — runs 100% on your Mac",
+                "Turns speech into text on your Mac",
                 stt.model,
             ))
 
@@ -887,7 +897,7 @@ def _first_time_download() -> None:
                 and not is_model_cached(quality.llm_model.hf_repo)):
             needed.append((
                 "Text cleanup",
-                "Fixes grammar and punctuation — no cloud, no API keys",
+                "Adds punctuation and fixes grammar on your Mac",
                 quality.llm_model.hf_repo,
             ))
 
@@ -941,7 +951,7 @@ def _first_time_download() -> None:
 
             tty.flush()
 
-        tty.write(f"  {G}All set!{R} {D}Models cached locally — future launches are instant.{R}\n\n")
+        tty.write(f"  {G}All set!{R} {D}Your models are saved on this Mac.{R}\n\n")
         tty.flush()
     except Exception:
         pass  # don't block startup on any error
@@ -1117,7 +1127,7 @@ def main() -> int:
 {Y}/ /_/ /  / / /__/ /_/ /_/ / /_/  __/
 {Y}\\__,_/  /_/\\___/\\__/\\__,_/\\__/\\___/{R}
 
-  {W}{B}local voice, instant text.{R}  {D}v{__version__} · ANE-first · no cloud account{R}
+  {W}{B}Dictate {__version__}{R}  {D}Push-to-talk dictation for Mac{R}
 {_hw_line}
 """)
             _tty.flush()
@@ -1138,15 +1148,12 @@ def main() -> int:
   {D}Change the key, engine, model, and more from the menu bar icon.{R}
 
   {W}TIPS{R}
-  {D}FluidAudio/Parakeet runs on Apple's Neural Engine — zero GPU usage.{R}
-  {D}Only the selected cleanup model downloads; choose Quality later to fetch others.{R}
-  {D}The Swift helper stays warm, so repeated dictations avoid model reloads.{R}
-  {D}Qwen3-ASR covers broader multilingual local speech when installed.{R}
-  {D}Remote endpoints are blocked unless you explicitly opt in.{R}
+  {D}Choose Input Device to switch microphones.{R}
+  {D}Choose Recent to paste a previous dictation again.{R}
+  {D}For the original transcript, choose Writing Style and select Raw.{R}
 
-  {D}─────────────────────────────────────────{R}
-  {D}You can close this window — Dictate keeps running.{R}
-  {D}Enable {R}{W}Launch at Login{R}{D} from the menu bar to start automatically.{R}
+  {D}You can close this window. Dictate will keep running.{R}
+  {D}To start automatically, open Advanced... and choose Launch at Login.{R}
 """)
             _tty.flush()
         except Exception:

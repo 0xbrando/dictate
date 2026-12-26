@@ -111,7 +111,7 @@ class TestRefreshDiscovery:
         assert prefs._discovered_model is None
 
     def test_refresh_discovery_remote_blocked_without_opt_in(self, monkeypatch):
-        """Remote endpoint discovery should follow the remote API opt-in policy."""
+        """Never probe remote servers."""
         import dictate.presets as presets
 
         monkeypatch.delenv("DICTATE_ALLOW_REMOTE_API", raising=False)
@@ -237,26 +237,26 @@ class TestIsSafeApiUrl:
 
     def test_is_safe_api_url_invalid_scheme(self):
         """Line 340: Returns False for invalid scheme."""
-        import dictate.presets as presets
+        from dictate.api_http import is_local_url
 
-        assert presets.Preferences._is_safe_api_url("ftp://localhost:8005") is False
-        assert presets.Preferences._is_safe_api_url("file:///etc/passwd") is False
+        assert is_local_url("ftp://localhost:8005") is False
+        assert is_local_url("file:///etc/passwd") is False
 
     def test_is_safe_api_url_localhost_variants(self):
         """Lines 343-344: Returns True for localhost variants."""
-        import dictate.presets as presets
+        from dictate.api_http import is_local_url
 
-        assert presets.Preferences._is_safe_api_url("http://localhost:8005") is True
-        assert presets.Preferences._is_safe_api_url("http://127.0.0.1:8005") is True
-        assert presets.Preferences._is_safe_api_url("http://[::1]:8005") is True
-        assert presets.Preferences._is_safe_api_url("http://0.0.0.0:8005") is True
+        assert is_local_url("http://localhost:8005") is True
+        assert is_local_url("http://127.0.0.1:8005") is True
+        assert is_local_url("http://[::1]:8005") is True
+        assert is_local_url("http://0.0.0.0:8005") is False
 
     def test_is_safe_api_url_remote(self):
         """Returns False for remote URLs."""
-        import dictate.presets as presets
+        from dictate.api_http import is_local_url
 
-        assert presets.Preferences._is_safe_api_url("https://example.com") is False
-        assert presets.Preferences._is_safe_api_url("http://192.168.1.1:8005") is False
+        assert is_local_url("https://example.com") is False
+        assert is_local_url("http://192.168.1.1:8005") is False
 
 
 class TestValidatedApiUrl:
@@ -297,28 +297,15 @@ class TestValidatedApiUrl:
 
         prefs = presets.Preferences(quality_preset=0, llm_endpoint="example.com:11434")
         result = prefs.validated_api_url
-        # Should return default localhost URL
-        assert result == "http://localhost:8005/v1/chat/completions"
+        assert not result
 
-    def test_validated_api_url_remote_allowed_via_env(self, monkeypatch):
-        """Remote endpoint allowed with DICTATE_ALLOW_REMOTE_API=1."""
+    @pytest.mark.parametrize("endpoint", ["example.com:11434", "http://example.com:11434"])
+    def test_remote_override_ignored(self, monkeypatch, endpoint):
         import dictate.presets as presets
 
         monkeypatch.setenv("DICTATE_ALLOW_REMOTE_API", "1")
-
-        prefs = presets.Preferences(quality_preset=0, llm_endpoint="example.com:11434")
-        result = prefs.validated_api_url
-        assert result == "https://example.com:11434/v1/chat/completions"
-
-    def test_validated_api_url_remote_explicit_http_allowed_via_env(self, monkeypatch):
-        """Explicit remote http is only preserved after the remote opt-in."""
-        import dictate.presets as presets
-
-        monkeypatch.setenv("DICTATE_ALLOW_REMOTE_API", "1")
-
-        prefs = presets.Preferences(quality_preset=0, llm_endpoint="http://example.com:11434")
-        result = prefs.validated_api_url
-        assert result == "http://example.com:11434/v1/chat/completions"
+        prefs = presets.Preferences(quality_preset=0, llm_endpoint=endpoint)
+        assert not prefs.validated_api_url
 
     def test_validated_api_url_local_backend(self):
         """Legacy path for local backend uses stored api_url."""
