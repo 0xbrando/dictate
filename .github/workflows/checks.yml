@@ -25,6 +25,7 @@ jobs:
           python-version: "3.14"
           cache: pip
       - run: python -m pip install -e ".[dev]"
+      - run: python -c "import dictate.shortcut, dictate.welcome"
       - run: python -m pytest tests/ -q
       - run: swift build --disable-automatic-resolution -c release --package-path swift-stt
         env:

@@ -55,10 +55,10 @@ Build from a clean checkout of the reviewed tag. Keep the signing key in Keychai
 
 ### Updating Mac dependencies
 
-Review the changes to the pinned versions and hashes in `scripts/mac/` before building. Generate the runtime lock on Apple Silicon from the project dependencies and AVFoundation. The build lock covers setuptools and wheel in a separate environment.
+Review the changes to the pinned versions and hashes in `scripts/mac/` before building. Generate the runtime lock on Apple Silicon from the project dependencies. The build lock covers setuptools and wheel in a separate environment.
 
 ```sh
-printf 'pyobjc-framework-AVFoundation\n' | uv pip compile --python 3.12 --generate-hashes --no-header --no-annotate --upgrade pyproject.toml - -o scripts/mac/requirements.lock
+uv pip compile --python 3.12 --generate-hashes --no-header --no-annotate --upgrade pyproject.toml -o scripts/mac/requirements.lock
 printf 'setuptools>=84.1.0\nwheel\n' | uv pip compile --python 3.12 --generate-hashes --no-header --no-annotate --upgrade - -o scripts/mac/build.lock
 uvx pip-audit --disable-pip --require-hashes -r scripts/mac/build.lock
 uvx pip-audit --disable-pip --require-hashes -r scripts/mac/requirements.lock
