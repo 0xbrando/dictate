@@ -1379,6 +1379,46 @@ class TestBuildMicMenuR2:
         assert "Studio Mic (not connected)" in titles
 
 
+class TestConfirmMicrophone:
+    """A microphone saved before 2.5.6 is only a number, which may now be another device."""
+
+    def _open(self, app, answer=1, device_id=1, device_name=None):
+        from dictate.audio import AudioDevice
+
+        app._prefs.device_id, app._prefs.device_name = device_id, device_name
+        devices = [AudioDevice(0, "Built-in", True), AudioDevice(1, "Webcam", False)]
+        with (
+            patch("dictate.menubar.list_input_devices", return_value=devices),
+            patch("dictate.menubar.rumps.alert", return_value=answer) as alert,
+            patch.object(app, "_init_pipeline"),
+            patch.object(app, "_start_keyboard_listener"),
+            patch.object(app, "_build_menu"),
+            patch.object(app, "run", side_effect=lambda: app._poll_ui(MagicMock())),
+        ):
+            app.start_app()
+        return alert
+
+    def test_asks_by_name_and_keeps_it(self, mock_app):
+        alert = self._open(mock_app, answer=1)
+        assert "Webcam" in str(alert.call_args)
+        mock_app._prefs.select_device.assert_called_once_with(1)
+        mock_app._prefs.save.assert_called()
+
+    def test_no_switches_to_the_default(self, mock_app):
+        self._open(mock_app, answer=0)
+        mock_app._prefs.select_device.assert_called_once_with(None)
+        mock_app._prefs.save.assert_called()
+
+    @pytest.mark.parametrize("saved", [
+        {"device_id": None},
+        {"device_id": 1, "device_name": "Webcam"},
+        {"device_id": 7},
+    ], ids=["follows the default", "already has a name", "number not in the list"])
+    def test_does_not_ask(self, mock_app, saved):
+        self._open(mock_app, **saved).assert_not_called()
+        mock_app._prefs.select_device.assert_not_called()
+
+
 class TestReactiveWaveformR2:
     """Test reactive waveform in _poll_ui."""
 

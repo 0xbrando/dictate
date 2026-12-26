@@ -149,6 +149,8 @@ class DictateMenuBarApp(rumps.App):
                 rumps.notification("Dictate", "", text)
             elif kind == "rebuild_menu":
                 self._build_menu()
+            elif kind == "confirm_mic":
+                self._confirm_microphone()
             elif kind == "recent":
                 self._recent.insert(0, str(msg[1]))
                 self._recent = self._recent[:MAX_RECENT_ITEMS]
@@ -585,11 +587,30 @@ class DictateMenuBarApp(rumps.App):
         self._build_menu()
 
     def _on_mic_select(self, sender: rumps.MenuItem) -> None:
-        idx = sender._device_index  # type: ignore[attr-defined]
+        self._select_microphone(sender._device_index)  # type: ignore[attr-defined]
+
+    def _select_microphone(self, idx: int | None) -> None:
         self._prefs.select_device(idx)
         self._prefs.save()
         self._apply_prefs()
         self._build_menu()
+
+    def _confirm_microphone(self) -> None:
+        """Ask once about a microphone saved before 2.5.6, when only its number was kept."""
+        idx = self._prefs.device_id
+        if idx is None or self._prefs.device_name:
+            return
+        name = next((dev.name for dev in list_input_devices() if dev.index == idx), None)
+        if name is None:
+            return
+        keep = rumps.alert(
+            title="Is this your microphone?",
+            message=f"Dictate is set to record from “{name}”. Older versions could switch to the wrong "
+            "microphone, so please check this once.\n\nYou can change it any time under Input Device.",
+            ok="Yes, Keep It",
+            cancel="Use Mac Default",
+        )
+        self._select_microphone(idx if keep == 1 else None)
 
     def _on_quality_select(self, sender: rumps.MenuItem) -> None:
         from dictate.config import LLMBackend
@@ -990,6 +1011,7 @@ class DictateMenuBarApp(rumps.App):
         init_thread = threading.Thread(target=self._init_pipeline, daemon=True)
         init_thread.start()
         self._start_keyboard_listener()
+        self._post_ui("confirm_mic")
         self.run()
 
     def _init_pipeline(self) -> None:
