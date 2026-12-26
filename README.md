@@ -2,7 +2,7 @@
 
 Hold <kbd>Left Control</kbd>, say what you want to write, then let go. Dictate pastes the text wherever you're typing on your Mac.
 
-![A desk microphone between a MacBook and a Mac Studio](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/studio.png)
+![A black desk microphone beside a laptop in blue and purple light](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/desk-mic.jpg)
 
 Dictate runs on Apple Silicon. It downloads the models you choose and runs them on your Mac. You don't need an account or an API key.
 
