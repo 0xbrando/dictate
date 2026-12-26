@@ -65,7 +65,7 @@ dictate config set quality api
 
 Quit and reopen Dictate after changing settings in Terminal. In the menu, choose **Quality** then **API Server**. The address is under **Advanced...** in **LLM Endpoint**.
 
-This source version accepts `localhost`, `127.0.0.1` and `[::1]`. It blocks model names containing `cloud`, including local models with that word in their names. A name can't tell Dictate whether a server forwards requests. If you're unsure, run `dictate config set quality balanced` and reopen Dictate.
+Dictate 2.5.7 accepts `localhost`, `127.0.0.1` and `[::1]`. It blocks model names containing `cloud`, including local models with that word in their names. A name can't tell Dictate whether a server forwards requests. If you're unsure, run `dictate config set quality balanced` and reopen Dictate.
 
 ## Commands
 

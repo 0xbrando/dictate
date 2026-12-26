@@ -315,6 +315,13 @@ class ANETranscriber:
         """Locate the dictate-stt binary in PATH or known build locations."""
         import shutil
 
+        import sys
+        from pathlib import Path
+
+        if getattr(sys, "frozen", False):
+            helper = Path(sys.executable).with_name("dictate-stt")
+            return str(helper) if helper.is_file() and os.access(helper, os.X_OK) else None
+
         found = shutil.which("dictate-stt")
         if found:
             return found
