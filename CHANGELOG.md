@@ -5,13 +5,18 @@ All notable changes to Dictate are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.5.6] - 2026-12-25
 
 ### Added
 - `dictate config set api_model NAME` chooses the model on your own LLM server, so text
   cleanup works with Ollama.
 
 ### Fixed
+- Parakeet and Whisper no longer need FFmpeg, a separate program Dictate never installed or
+  mentioned. Without it, Whisper didn't load, and Parakeet said it was ready and then failed
+  on every dictation.
+- Parakeet works again with current MLX versions, where every dictation failed with "There is
+  no Stream in current thread". Dictate uses Parakeet when the Neural Engine helper is missing.
 - Dictated requests such as "write me a Python function" are typed as you said them. The
   cleanup model could answer, refuse or translate them and type that instead. When Dictate
   notices this, it uses your own words and the menu says cleanup was skipped. **Fast** still
@@ -28,7 +33,8 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   missing when Dictate starts, it uses the macOS default and says so under **Input Device**.
   If you chose a microphone before this version, Dictate asks once whether it's the right one.
 - The menu no longer says it is downloading models at every launch when nothing is downloading.
-  A real download says how big it is and that it only happens once.
+  A real download says how big it is and that it only happens once, and its percentage no
+  longer jumps to 99% and stays there.
 - `dictate doctor` checks whether pasting is allowed.
 - `dictate update` no longer installs unreleased code from GitHub when an update fails, and
   Homebrew and uv copies are told the right command. `dictate update --github` still works.
@@ -44,6 +50,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The old model stays on disk until you delete it: **Manage Models > Old Quality (3B)**.
 - Pop-ups share one look: the same size, a clear icon and shorter wording. Menu rows have
   plain icons too.
+- `mlx-lm` 0.31.3 or later is now required.
 - Dictate no longer keeps a hidden copy of recent dictation in memory. **Recent** is the
   only list, and **Clear Recent** empties it.
 

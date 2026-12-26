@@ -12,11 +12,11 @@
 
 Dictate is designed with security as a first principle:
 
-- **100% local processing** — no audio or text leaves your machine
-- **No network calls** except to localhost LLM endpoints and optional update checks
-- **Model repository allowlist** — only `mlx-community/` prefixed models accepted
+- **Local processing** — no audio or text leaves your machine unless you turn on a remote text server
+- **Few network calls** — model downloads from Hugging Face, a check there for a newer copy when a model loads, updates you ask for, and the text server you choose, which must be on your Mac unless you set `DICTATE_ALLOW_REMOTE_API=1`
+- **Model repository allowlist** — only `mlx-community/` models accepted; the Neural Engine helper downloads Parakeet from `FluidInference/`
 - **No telemetry, no analytics, no tracking**
-- **Clipboard access** is the only system integration (required for auto-paste)
+- **System access** — Microphone to hear you, Accessibility for the push-to-talk key and pasting, the clipboard to paste, and a login item if you turn on Launch at Login
 
 ## Reporting a Vulnerability
 
