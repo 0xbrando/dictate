@@ -2122,3 +2122,22 @@ def test_desktop_shortcut_recovers_after_permission_and_dead_listener(mock_app):
         mock_app._next_shortcut_check = 0
         mock_app._poll_ui(None)
         assert "Allow Microphone" in mock_app._status_item.title
+
+
+@pytest.mark.parametrize("completed,explicit,expected", [(False, False, True), (True, False, False), (True, True, True)])
+def test_desktop_waits_for_choice_only_during_setup(mock_app, completed, explicit, expected):
+    welcome = MagicMock()
+    welcome.COMPLETED.exists.return_value = completed
+    with (
+        patch.dict(sys.modules, {"dictate.welcome": welcome}),
+        patch.object(sys, "frozen", True, create=True),
+        patch.object(sys, "argv", ["Dictate", "--setup"] if explicit else ["Dictate"]),
+        patch("threading.Thread") as thread,
+    ):
+        mock_app.start_app()
+        assert mock_app._startup_pending is expected
+        if expected:
+            thread.assert_not_called()
+            mock_app._reload_pipeline()
+        thread.return_value.start.assert_called_once()
+        assert not mock_app._startup_pending

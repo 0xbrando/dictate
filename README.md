@@ -88,9 +88,11 @@ If you see **Try Dictate…**, choose it. It checks whether Dictate can paste an
 <details>
 <summary>Preview the standalone Mac app in development</summary>
 
-The Mac app walks you through permissions and lets you try a sentence right in the window. Your practice sentence stays out of Recent and the clipboard. This preview shows an example download in progress. The standalone app isn’t available for download yet.
+The Mac app checks permissions, lets you choose a cleanup model and walks you through a practice sentence. Practice stays out of Recent and the clipboard.
 
-<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Dictate setup with microphone and Accessibility controls, local model progress and a practice area">
+Choose **Skip for now** to start with your current settings. Dictate downloads any missing models. You can reopen the guide from **Try Dictate…** in the waveform menu. The standalone app isn’t available for download yet.
+
+<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Dictate setup showing the estimated download size for Fast text cleanup">
 
 </details>
 

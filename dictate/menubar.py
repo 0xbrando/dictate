@@ -92,6 +92,7 @@ class DictateMenuBarApp(rumps.App):
         self._config = Config.from_env()
         self._apply_prefs()
 
+        self._startup_pending = False
         self._welcome = None
         self._shortcut_issue = ""
         self._next_shortcut_check = 0.0
@@ -1025,6 +1026,9 @@ class DictateMenuBarApp(rumps.App):
         return "Ready (cleanup unavailable) · Click to retry"
 
     def _reload_pipeline(self) -> None:
+        if self._startup_pending:
+            self._begin_startup()
+            return
         if self._reload_in_progress:
             logger.info("Pipeline reload already in progress, skipping")
             return
@@ -1069,17 +1073,22 @@ class DictateMenuBarApp(rumps.App):
             except Exception:
                 logger.warning("Could not set activation policy to Accessory")
 
-        init_thread = threading.Thread(target=self._init_pipeline, daemon=True)
-        init_thread.start()
         if getattr(sys, "frozen", False):
-            from dictate.welcome import COMPLETED, mic_allowed
-            from dictate.output import _accessibility_trusted
-            if not COMPLETED.exists() or not mic_allowed() or not _accessibility_trusted():
+            from dictate.welcome import COMPLETED
+            if not COMPLETED.exists() or "--setup" in sys.argv:
+                self._startup_pending = True
+                self._post_ui("status", "Choose a model · Open setup")
                 self._post_ui("welcome")
         else:
             self._start_keyboard_listener()
-        self._post_ui("confirm_mic")
+        if not self._startup_pending:
+            self._begin_startup()
         self.run()
+
+    def _begin_startup(self) -> None:
+        self._startup_pending = False
+        threading.Thread(target=self._init_pipeline, daemon=True).start()
+        self._post_ui("confirm_mic")
 
     def _init_pipeline(self) -> None:
         try:
@@ -1216,6 +1225,8 @@ class DictateMenuBarApp(rumps.App):
         # pending practice recording into a paste in another application.
         self._practice_id = self._welcome_id if self._welcome is not None else 0
         if self._practice_id:
+            if self._welcome is None or self._welcome.step != 3:
+                return
             from dictate.welcome import mic_allowed
             if not mic_allowed():
                 return
