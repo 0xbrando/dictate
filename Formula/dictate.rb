@@ -3,8 +3,8 @@ class Dictate < Formula
 
   desc "Local push-to-talk dictation for Apple Silicon Macs"
   homepage "https://github.com/0xbrando/dictate"
-  url "https://github.com/0xbrando/dictate/archive/refs/tags/v2.5.5.tar.gz"
-  sha256 "314cb9c85410381e90ba738008560007d6f8229dda48e1579cc26a3f5ac92eae"
+  url "https://github.com/0xbrando/dictate/archive/refs/tags/v2.5.7.tar.gz"
+  sha256 "747114c23ee9df16ff6a7a1de7695ee05cb379f1e08b3a1b0e5f4d66f15b9d5b"
   license "MIT"
 
   head "https://github.com/0xbrando/dictate.git", branch: "main"
