@@ -928,6 +928,7 @@ class DictateMenuBarApp(rumps.App):
         self._config.llm.model_choice = self._prefs.llm_model
         self._config.llm.backend = self._prefs.backend
         self._config.llm.api_url = self._prefs.validated_api_url
+        self._config.llm.api_model = self._prefs.api_model
         self._config.llm.enabled = self._prefs.llm_cleanup
         self._config.llm.writing_style = self._prefs.writing_style
         self._config.llm.dictionary = Preferences.load_dictionary() or None

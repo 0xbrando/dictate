@@ -290,6 +290,15 @@ class TestSavedMicrophone:
         with _plug_in("Studio Mic", "Built-in"):
             assert self._reopen().device_id == 0
 
+    def test_keeps_other_settings_when_the_name_cannot_be_saved(self):
+        import json
+
+        from dictate import presets
+
+        presets.PREFS_FILE.write_text(json.dumps({"device_id": 1, "writing_style": "raw", "_prefs_version": 8}))
+        with _plug_in("Built-in", "Studio Mic"), patch("dictate.presets.os.chmod", side_effect=PermissionError):
+            assert self._reopen().writing_style == "raw"
+
     def test_keeps_the_choice_when_the_list_cannot_be_read(self):
         with _plug_in("Built-in", "Studio Mic"):
             self._choose(1)

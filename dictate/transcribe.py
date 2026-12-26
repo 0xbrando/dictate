@@ -28,7 +28,6 @@ if TYPE_CHECKING:
     from dictate.config import LLMConfig, WhisperConfig
 
 from dictate.api_http import api_urlopen
-from dictate.llm_discovery import discover_llm
 
 logger = logging.getLogger(__name__)
 
@@ -715,7 +714,6 @@ class APITextCleaner:
 
     def __init__(self, config: "LLMConfig") -> None:
         self._config = config
-        self._model = "default"
         self._last_cleanup_failed = False
 
     def load_model(self) -> None:
@@ -733,26 +731,6 @@ class APITextCleaner:
             logger.warning("API server check failed at %s: %s", url, e)
             print(f"   API: {self._config.api_url} (error: {e})")
 
-    def _send(self, payload: dict) -> dict:
-        req = urllib.request.Request(
-            self._config.api_url,
-            data=json.dumps({"model": self._model, **payload}).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        try:
-            with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
-                return json.loads(resp.read())
-        except urllib.error.HTTPError as e:
-            if e.code != 404:
-                raise
-            # Ollama and vLLM look models up by name, so ask what is there.
-            name = discover_llm(self._config.api_url).name
-            if name in ("", self._model):
-                raise
-            logger.info("Server has no model %s, using %s", self._model, name)
-            self._model = name
-            return self._send(payload)
-
     def cleanup(self, text: str, output_language: str | None = None) -> str:
         if not self._config.enabled:
             return text
@@ -760,24 +738,37 @@ class APITextCleaner:
         system_prompt = self._config.get_system_prompt(output_language)
         spoken = _openers_said(text, self._config, output_language)
 
-        payload = {
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": text},
-            ],
-            "max_tokens": _token_limit(text, self._config.max_tokens),
-            "temperature": self._config.temperature,
-        }
+        payload = json.dumps(
+            {
+                "model": self._config.api_model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": text},
+                ],
+                "max_tokens": _token_limit(text, self._config.max_tokens),
+                "temperature": self._config.temperature,
+            }
+        ).encode()
+
+        req = urllib.request.Request(
+            self._config.api_url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
 
         try:
-            return _postprocess(_complete_reply(self._send(payload)), spoken)
+            with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
+                result = json.loads(resp.read())
+            return _postprocess(_complete_reply(result), spoken)
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             logger.warning("API %s: %s, retrying...", type(e).__name__, e)
             import time
 
             time.sleep(0.5)
             try:
-                return _postprocess(_complete_reply(self._send(payload)), spoken)
+                with api_urlopen(req, timeout=API_TIMEOUT_SECONDS) as resp:
+                    result = json.loads(resp.read())
+                return _postprocess(_complete_reply(result), spoken)
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e2:
                 logger.error("API retry failed: %s, returning raw text", e2)
                 self._last_cleanup_failed = True

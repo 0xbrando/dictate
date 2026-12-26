@@ -119,6 +119,10 @@ def _config_command(args: list[str]) -> int:
             "description": "LLM API endpoint (host:port)",
             "type": "string",
         },
+        "api_model": {
+            "description": "Model name to ask the LLM endpoint for (Ollama needs one)",
+            "type": "string",
+        },
         "advanced_mode": {
             "description": "Enable advanced mode in menu bar",
             "values": ["on", "off", "true", "false", "1", "0"],
@@ -291,6 +295,7 @@ def _config_command(args: list[str]) -> int:
     print(f"  {W}llm_cleanup{N}     {Y}{'on' if prefs.llm_cleanup else 'off'}{N}")
     print(f"  {W}sound{N}           {Y}{prefs.sound_preset}{N}  {D}({sound.label if sound else 'Unknown'}){N}")
     print(f"  {W}llm_endpoint{N}    {Y}{prefs.llm_endpoint}{N}")
+    print(f"  {W}api_model{N}       {Y}{prefs.api_model}{N}")
     print(f"  {W}advanced_mode{N}   {Y}{'on' if prefs.advanced_mode else 'off'}{N}")
     print()
     print(f"  {D}Config file: {PREFS_FILE}{N}")

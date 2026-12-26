@@ -230,18 +230,19 @@ class Preferences:
     command_key: str = "none"  # key into COMMAND_KEYS
     api_url: str = "http://localhost:8005/v1/chat/completions"
     llm_endpoint: str = "localhost:11434"  # LLM endpoint for API backend
+    api_model: str = "default"  # model name to ask the endpoint for
     advanced_mode: bool = False
     # Cached discovered model name (not saved, refreshed on launch)
     _discovered_model: str | None = field(default=None, repr=False)
 
     def save(self) -> None:
-        PREFS_DIR.mkdir(parents=True, exist_ok=True)
-        os.chmod(PREFS_DIR, 0o700)
         data = asdict(self)
         # Remove cached discovery
         data.pop("_discovered_model", None)
         data["_prefs_version"] = 8  # v8: Qwen3-ASR STT, Qwen3.5-2B LLM
         try:
+            PREFS_DIR.mkdir(parents=True, exist_ok=True)
+            os.chmod(PREFS_DIR, 0o700)
             PREFS_FILE.write_text(json.dumps(data, indent=2))
             os.chmod(PREFS_FILE, 0o600)
         except OSError:
@@ -335,6 +336,7 @@ class Preferences:
                 command_key=data.get("command_key", "none"),
                 api_url=data.get("api_url", "http://localhost:8005/v1/chat/completions"),
                 llm_endpoint=data.get("llm_endpoint", "localhost:11434"),
+                api_model=data.get("api_model", "default"),
                 advanced_mode=data.get("advanced_mode", False),
             )
             prefs._find_microphone()
@@ -415,6 +417,8 @@ class Preferences:
         """
         if self.backend != LLMBackend.API:
             return ""
+        if self.api_model != "default":
+            return _clean_model_name(self.api_model)
         if not self._discovered_model:
             return "No local model found"
         return _clean_model_name(self._discovered_model)

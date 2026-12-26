@@ -557,6 +557,7 @@ class TestApplyPrefs:
         with patch("dictate.menubar.Preferences.load_dictionary", return_value=["word1"]):
             mock_app._apply_prefs()
         assert mock_app._config.audio.device_id == 3
+        assert mock_app._config.llm.api_model == mock_app._prefs.api_model
         assert mock_app._config.whisper.language == "ja"
         assert mock_app._config.llm.enabled is False
         assert mock_app._config.llm.writing_style == "formal"
