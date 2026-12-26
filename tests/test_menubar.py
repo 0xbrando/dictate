@@ -40,6 +40,7 @@ class _MockMenuItem:
         self.key = key
         self.state = False
         self._children = []
+        self._menuitem = MagicMock()  # the native menu item rumps wraps
 
     def add(self, item):
         self._children.append(item)
@@ -66,9 +67,6 @@ def _timer_decorator(interval):
 
 _mock_rumps.timer = _timer_decorator
 
-# rumps.Window for dialogs
-_mock_rumps.Window = MagicMock
-
 # Patch before importing
 sys.modules["rumps"] = _mock_rumps
 
@@ -81,6 +79,16 @@ from dictate.menubar import (
     MAX_BAR_H,
     SHUTDOWN_TIMEOUT_SECONDS,
 )
+
+
+popups = MagicMock()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_popups(monkeypatch):
+    popups.reset_mock(return_value=True, side_effect=True)
+    popups.confirm.return_value = False
+    monkeypatch.setattr("dictate.menubar.popups", popups)
 
 
 # ── Helper: create app with all deps mocked ───────────────────────
@@ -822,7 +830,7 @@ class TestOpenCacheFolder:
     def test_folder_not_exists(self, mock_app):
         with patch("pathlib.Path.exists", return_value=False):
             mock_app._on_open_cache_folder(MagicMock())
-            _mock_rumps.alert.assert_called()
+            popups.warn.assert_called()
 
 
 # ── _cleanup_icon_temp_files ───────────────────────────────────────
@@ -836,55 +844,6 @@ class TestCleanupIconTempFiles:
     def test_failure_silent(self):
         with patch("dictate.menubar.cleanup_temp_files", side_effect=Exception("oops")):
             DictateMenuBarApp._cleanup_icon_temp_files()  # Should not raise
-
-
-class TestInitDownloadStatus:
-    """Test __init__ when models are NOT cached (lines 116-118)."""
-
-    def test_init_models_not_cached(self):
-        """When models are not cached, init status shows 'Downloading...'."""
-        with (
-            patch("dictate.menubar.Preferences") as MockPrefs,
-            patch("dictate.menubar.Config") as MockConfig,
-            patch("dictate.menubar.list_input_devices", return_value=[]),
-            patch("dictate.menubar.is_model_cached", return_value=False),
-            patch("dictate.menubar.get_icon_path", return_value="/tmp/fake.png"),
-            patch("dictate.menubar.create_output_handler"),
-        ):
-            prefs = MockPrefs.load.return_value
-            prefs.llm_model = MagicMock()
-            prefs.llm_model.hf_repo = "mlx-community/test"
-            prefs.quality_preset = 0
-            prefs.device_id = None
-            prefs.whisper_language = "en"
-            prefs.stt_engine = MagicMock()
-            prefs.stt_model = "test"
-            prefs.llm_output_language = "en"
-            prefs.llm_cleanup = True
-            prefs.writing_style = "clean"
-            prefs.validated_api_url = "http://localhost:1234"
-            prefs.ptt_pynput_key = MagicMock()
-            prefs.sound = MagicMock(start_hz=440, stop_hz=880, style="sine")
-            prefs.backend = MagicMock()
-            prefs.discovered_model_display = ""
-            prefs.llm_endpoint = "localhost:1234"
-            prefs.ptt_key = "right_ctrl"
-            prefs.input_language = "en"
-            prefs.output_language = "en"
-            prefs.sound_preset = 0
-            prefs.stt_preset = 0
-
-            config = MockConfig.from_env.return_value
-            config.audio = MagicMock()
-            config.vad = MagicMock()
-            config.whisper = MagicMock()
-            config.llm = MagicMock()
-            config.keybinds = MagicMock()
-            config.tones = MagicMock(enabled=True, start_hz=440, stop_hz=880, style="sine")
-            config.min_hold_to_process_s = 0.3
-
-            app = DictateMenuBarApp()
-            assert "Downloading" in app._status_item.title
 
 
 class TestBuildQualityMenuDownload:
@@ -1010,7 +969,7 @@ class TestOnDeleteModel:
         sender._preset_label = "Standard"
         sender._hf_repo = "mlx-community/test-model"
         sender._size = "1.5 GB"
-        _mock_rumps.alert = MagicMock(return_value=0)
+        popups.confirm.return_value = False
         with patch("dictate.menubar.delete_cached_model") as delete:
             mock_app._on_delete_model(sender)
         delete.assert_not_called()
@@ -1020,7 +979,7 @@ class TestOnDeleteModel:
         sender._preset_label = "Standard"
         sender._hf_repo = "mlx-community/test-model"
         sender._size = "1.5 GB"
-        _mock_rumps.alert = MagicMock(return_value=1)
+        popups.confirm.return_value = True
         with patch("dictate.menubar.delete_cached_model", return_value=True) as delete:
             mock_app._on_delete_model(sender)
         delete.assert_called_once_with("mlx-community/test-model")
@@ -1031,84 +990,65 @@ class TestOnDeleteModel:
         sender._preset_label = "Standard"
         sender._hf_repo = "mlx-community/test-model"
         sender._size = "1.5 GB"
-        _mock_rumps.alert = MagicMock(return_value=1)
+        popups.confirm.return_value = True
         with patch("dictate.menubar.delete_cached_model", return_value=False):
             mock_app._on_delete_model(sender)
-        _mock_rumps.alert.assert_called_with("Error", "Failed to delete Standard")
+        assert "Standard" in str(popups.warn.call_args)
 
 
 class TestOnEndpointCustom:
     """Test _on_endpoint_custom (lines 608-704)."""
 
     def test_cancelled(self, mock_app):
-        window_instance = MagicMock()
-        window_instance.run.return_value = MagicMock(clicked=False, text="")
-        _mock_rumps.Window = MagicMock(return_value=window_instance)
+        popups.ask_text.return_value = None
         mock_app._reload_pipeline = MagicMock()
         mock_app._on_endpoint_custom(MagicMock())
         mock_app._reload_pipeline.assert_not_called()
 
     def test_valid_hostport(self, mock_app):
-        window_instance = MagicMock()
-        window_instance.run.return_value = MagicMock(clicked=True, text="localhost:8005")
-        _mock_rumps.Window = MagicMock(return_value=window_instance)
+        popups.ask_text.return_value = "localhost:8005"
         mock_app._reload_pipeline = MagicMock()
         mock_app._prefs.llm_endpoint = "localhost:1234"
         mock_app._on_endpoint_custom(MagicMock())
         mock_app._prefs.update_endpoint.assert_called_once_with("localhost:8005")
 
     def test_strips_http(self, mock_app):
-        window_instance = MagicMock()
-        window_instance.run.return_value = MagicMock(clicked=True, text="http://myhost:9000")
-        _mock_rumps.Window = MagicMock(return_value=window_instance)
+        popups.ask_text.return_value = "http://myhost:9000"
         mock_app._reload_pipeline = MagicMock()
         mock_app._prefs.llm_endpoint = "localhost:1234"
         mock_app._on_endpoint_custom(MagicMock())
         mock_app._prefs.update_endpoint.assert_called_once_with("myhost:9000")
 
     def test_strips_https(self, mock_app):
-        window_instance = MagicMock()
-        window_instance.run.return_value = MagicMock(clicked=True, text="https://myhost:9000")
-        _mock_rumps.Window = MagicMock(return_value=window_instance)
+        popups.ask_text.return_value = "https://myhost:9000"
         mock_app._reload_pipeline = MagicMock()
         mock_app._prefs.llm_endpoint = "localhost:1234"
         mock_app._on_endpoint_custom(MagicMock())
         mock_app._prefs.update_endpoint.assert_called_once_with("myhost:9000")
 
     def test_strips_path(self, mock_app):
-        window_instance = MagicMock()
-        window_instance.run.return_value = MagicMock(
-            clicked=True, text="myhost:9000/v1/completions"
-        )
-        _mock_rumps.Window = MagicMock(return_value=window_instance)
+        popups.ask_text.return_value = "myhost:9000/v1/completions"
         mock_app._reload_pipeline = MagicMock()
         mock_app._prefs.llm_endpoint = "localhost:1234"
         mock_app._on_endpoint_custom(MagicMock())
         mock_app._prefs.update_endpoint.assert_called_once_with("myhost:9000")
 
     def test_invalid_rejected(self, mock_app):
-        window_instance = MagicMock()
-        window_instance.run.return_value = MagicMock(clicked=True, text="not a valid!!!")
-        _mock_rumps.Window = MagicMock(return_value=window_instance)
+        popups.ask_text.return_value = "not a valid!!!"
         mock_app._reload_pipeline = MagicMock()
         mock_app._prefs.llm_endpoint = "localhost:1234"
-        _mock_rumps.alert = MagicMock()
         mock_app._on_endpoint_custom(MagicMock())
         mock_app._prefs.update_endpoint.assert_not_called()
 
     def test_same_noop(self, mock_app):
-        window_instance = MagicMock()
-        window_instance.run.return_value = MagicMock(clicked=True, text="localhost:1234")
-        _mock_rumps.Window = MagicMock(return_value=window_instance)
+        popups.ask_text.return_value = "localhost:1234"
         mock_app._reload_pipeline = MagicMock()
         mock_app._prefs.llm_endpoint = "localhost:1234"
         mock_app._on_endpoint_custom(MagicMock())
         mock_app._reload_pipeline.assert_not_called()
 
     def test_empty_input(self, mock_app):
-        window_instance = MagicMock()
-        window_instance.run.return_value = MagicMock(clicked=True, text="   ")
-        _mock_rumps.Window = MagicMock(return_value=window_instance)
+        popups.ask_text.return_value = ""
         mock_app._reload_pipeline = MagicMock()
         mock_app._on_endpoint_custom(MagicMock())
         mock_app._reload_pipeline.assert_not_called()
@@ -1382,14 +1322,14 @@ class TestBuildMicMenuR2:
 class TestConfirmMicrophone:
     """A microphone saved before 2.5.6 is only a number, which may now be another device."""
 
-    def _open(self, app, answer=1, device_id=1, device_name=None):
+    def _open(self, app, answer=True, device_id=1, device_name=None):
         from dictate.audio import AudioDevice
 
         app._prefs.device_id, app._prefs.device_name = device_id, device_name
         devices = [AudioDevice(0, "Built-in", True), AudioDevice(1, "Webcam", False)]
         with (
             patch("dictate.menubar.list_input_devices", return_value=devices),
-            patch("dictate.menubar.rumps.alert", return_value=answer) as alert,
+            patch("dictate.menubar.popups.confirm", return_value=answer) as alert,
             patch.object(app, "_init_pipeline"),
             patch.object(app, "_start_keyboard_listener"),
             patch.object(app, "_build_menu"),
@@ -1399,13 +1339,14 @@ class TestConfirmMicrophone:
         return alert
 
     def test_asks_by_name_and_keeps_it(self, mock_app):
-        alert = self._open(mock_app, answer=1)
+        alert = self._open(mock_app, answer=True)
         assert "Webcam" in str(alert.call_args)
+        assert alert.call_args.kwargs["take_keyboard"] is False
         mock_app._prefs.select_device.assert_called_once_with(1)
         mock_app._prefs.save.assert_called()
 
     def test_no_switches_to_the_default(self, mock_app):
-        self._open(mock_app, answer=0)
+        self._open(mock_app, answer=False)
         mock_app._prefs.select_device.assert_called_once_with(None)
         mock_app._prefs.save.assert_called()
 
@@ -1459,9 +1400,8 @@ class TestOnOpenCacheFolderR2:
 
     def test_not_exists(self, mock_app):
         with patch.object(Path, "exists", return_value=False):
-            _mock_rumps.alert = MagicMock()
             mock_app._on_open_cache_folder(MagicMock())
-            _mock_rumps.alert.assert_called_once()
+            popups.warn.assert_called_once()
 
 
 class TestStartModelDownloadR2:
@@ -1492,27 +1432,21 @@ class TestOnDictAddR2:
     """Test _on_dict_add dialog."""
 
     def test_add_new(self, mock_app):
-        w = MagicMock()
-        w.run.return_value = MagicMock(clicked=True, text="OpenClaw")
-        _mock_rumps.Window = MagicMock(return_value=w)
+        popups.ask_text.return_value = "OpenClaw"
         with patch("dictate.menubar.Preferences.load_dictionary", return_value=[]):
             with patch("dictate.menubar.Preferences.save_dictionary") as ms:
                 mock_app._on_dict_add(MagicMock())
                 ms.assert_called_once_with(["OpenClaw"])
 
     def test_add_duplicate(self, mock_app):
-        w = MagicMock()
-        w.run.return_value = MagicMock(clicked=True, text="existing")
-        _mock_rumps.Window = MagicMock(return_value=w)
+        popups.ask_text.return_value = "existing"
         with patch("dictate.menubar.Preferences.load_dictionary", return_value=["existing"]):
             with patch("dictate.menubar.Preferences.save_dictionary") as ms:
                 mock_app._on_dict_add(MagicMock())
                 ms.assert_not_called()
 
     def test_add_cancelled(self, mock_app):
-        w = MagicMock()
-        w.run.return_value = MagicMock(clicked=False, text="")
-        _mock_rumps.Window = MagicMock(return_value=w)
+        popups.ask_text.return_value = None
         with patch("dictate.menubar.Preferences.save_dictionary") as ms:
             mock_app._on_dict_add(MagicMock())
             ms.assert_not_called()
@@ -1636,7 +1570,7 @@ class TestOnDeleteModelR4:
         sender._hf_repo = hf_repo
         sender._size = "1.5 GB"
 
-        _mock_rumps.alert = MagicMock(return_value=1)  # Confirm delete
+        popups.confirm.return_value = True  # Confirm delete
 
         with (
             patch("dictate.menubar.delete_cached_model", return_value=True),
@@ -1657,7 +1591,7 @@ class TestOnDeleteModelR4:
         mock_app._prefs.quality_preset = 3
         sender = _MockMenuItem()
         sender._hf_repo = QUALITY_PRESETS[3].llm_model.hf_repo
-        _mock_rumps.alert = MagicMock(return_value=1)
+        popups.confirm.return_value = True
         still_here = QUALITY_PRESETS[2].llm_model.hf_repo
 
         with (

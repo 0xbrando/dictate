@@ -27,6 +27,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unplugging another device could make it record from the wrong one. If your microphone is
   missing when Dictate starts, it uses the macOS default and says so under **Input Device**.
   If you chose a microphone before this version, Dictate asks once whether it's the right one.
+- The menu no longer says it is downloading models at every launch when nothing is downloading.
 - `dictate doctor` checks whether pasting is allowed.
 - `dictate update` no longer installs unreleased code from GitHub when an update fails, and
   Homebrew and uv copies are told the right command. `dictate update --github` still works.
@@ -40,6 +41,8 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   use. If you use **Quality**, the default on Max and Ultra chips, the next launch downloads
   about 3.1 GB before you can dictate. To skip that, choose **Balanced** before you update.
   The old model stays on disk until you delete it: **Manage Models > Old Quality (3B)**.
+- Pop-ups share one look: the same size, a clear icon and shorter wording. Menu rows have
+  icons too.
 - Dictate no longer keeps a hidden copy of recent dictation in memory. **Recent** is the
   only list, and **Clear Recent** empties it.
 
