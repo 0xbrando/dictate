@@ -14,6 +14,8 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - Parakeet and Whisper no longer need FFmpeg, a separate program Dictate never installed or
   mentioned. Without it, Dictate said it was ready and then every dictation failed.
+- Parakeet works again with current MLX versions, where every dictation failed with "There is
+  no Stream in current thread". Dictate uses Parakeet when the Neural Engine helper is missing.
 - Dictated requests such as "write me a Python function" are typed as you said them. The
   cleanup model could answer, refuse or translate them and type that instead. When Dictate
   notices this, it uses your own words and the menu says cleanup was skipped. **Fast** still

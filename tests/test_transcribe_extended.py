@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -246,6 +247,18 @@ class TestParakeetTranscriber:
             captured = capsys.readouterr()
             assert "Parakeet" in captured.out
             assert "✓" in captured.out
+
+    def test_model_loaded_on_one_thread_works_on_another(self, config):
+        import mlx.core as mx
+        import mlx.nn as nn
+
+        library = MagicMock(from_pretrained=lambda name: nn.Linear(2, 2))
+        t = ParakeetTranscriber(config)
+        with patch.dict(sys.modules, {"parakeet_mlx": library}):
+            loading = threading.Thread(target=t.load_model)
+            loading.start()
+            loading.join()
+        mx.eval(t._model.weight)
 
     def test_load_model_import_error(self, config):
         with patch.dict(sys.modules, {"parakeet_mlx": None}):
