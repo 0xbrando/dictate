@@ -205,7 +205,11 @@ class ParakeetTranscriber:
 
         model_name = self._config.model
         print(f"   Parakeet: {model_name}...", end=" ", flush=True)
-        self._model = from_pretrained(model_name)
+        import mlx.core as mx
+
+        model = from_pretrained(model_name)
+        mx.eval(model.parameters())  # MLX can't finish loading on another thread, and dictation runs on one
+        self._model = model
         print("✓")
 
     def transcribe(
