@@ -67,10 +67,7 @@ class TestMakeWaveformGridExtended:
         heights = [10, 15, 20, 15, 10]
         grid = _make_waveform_grid(heights)
         
-        # Count bar starts (3 pixels wide with gaps)
-        # This is a heuristic - check that the pattern looks right
-        flat = "".join(grid)
-        assert "X" in flat
+        assert len(grid[18].replace(".", " ").split()) == len(heights)
 
     def test_different_heights_produce_different_grids(self):
         """Test different heights produce visually different grids."""
@@ -103,10 +100,11 @@ class TestMakeWaveformGridExtended:
         grid = _make_waveform_grid([20, 20], gap=5)
         assert len(grid) == 36
 
-    def test_bottom_padding(self):
-        """Test bottom padding."""
-        grid = _make_waveform_grid([10, 10], bottom_pad=5)
-        assert len(grid) == 36
+    def test_waveform_stays_centered_as_levels_change(self):
+        grid = _make_waveform_grid([6, 14, 30, 20, 10])
+        assert grid == grid[::-1]
+        assert grid[18].strip(".") == "..".join(["XXXX"] * 5)
+        assert grid[3].count("X") == 2  # rounded tip of the tallest bar
 
 
 class TestGridToPngExtended:
