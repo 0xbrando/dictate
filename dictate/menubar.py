@@ -469,28 +469,27 @@ class DictateMenuBarApp(rumps.App):
 
     def _build_manage_models_menu(self) -> rumps.MenuItem:
         """Build the Manage Models submenu for viewing and deleting cached models."""
-        from dictate.config import LLMBackend
+        from dictate.config import LLMBackend, LLMModel
 
         manage_menu = rumps.MenuItem("Manage Models")
 
         # List all QUALITY_PRESETS models (skip API backend)
-        for i, preset in enumerate(QUALITY_PRESETS):
-            if preset.backend == LLMBackend.API:
-                continue
+        models = [(p.label, p.llm_model.hf_repo) for p in QUALITY_PRESETS if p.backend != LLMBackend.API]
+        if is_model_cached(LLMModel.QWEN_3B.hf_repo):
+            models.append(("Old Quality (3B)", LLMModel.QWEN_3B.hf_repo))  # No longer used, but can be deleted
 
-            hf_repo = preset.llm_model.hf_repo
+        for name, hf_repo in models:
             cached = is_model_cached(hf_repo)
 
             if cached:
                 size = get_cached_model_disk_size(hf_repo)
-                label = f"{preset.label} ({size})"
+                label = f"{name} ({size})"
                 item = rumps.MenuItem(label, callback=self._on_delete_model)
-                item._preset_index = i  # type: ignore[attr-defined]
-                item._preset_label = preset.label  # type: ignore[attr-defined]
+                item._preset_label = name  # type: ignore[attr-defined]
                 item._hf_repo = hf_repo  # type: ignore[attr-defined]
                 item._size = size  # type: ignore[attr-defined]
             else:
-                label = f"{preset.label} — Not downloaded"
+                label = f"{name} — Not downloaded"
                 item = rumps.MenuItem(label)
                 item.set_callback(None)
 
@@ -538,22 +537,15 @@ class DictateMenuBarApp(rumps.App):
                 current_preset = QUALITY_PRESETS[current_preset_idx]
 
                 if current_preset.backend != LLMBackend.API and current_preset.llm_model.hf_repo == hf_repo:
-                    # Find first available cached model
-                    for i, preset in enumerate(QUALITY_PRESETS):
-                        if preset.backend == LLMBackend.API:
-                            # Switch to API backend
-                            self._prefs.quality_preset = i
-                            self._prefs.save()
-                            self._apply_prefs()
-                            self._reload_pipeline()
-                            break
-                        elif is_model_cached(preset.llm_model.hf_repo):
-                            # Switch to this cached model
-                            self._prefs.quality_preset = i
-                            self._prefs.save()
-                            self._apply_prefs()
-                            self._reload_pipeline()
-                            break
+                    # Use another downloaded model, or the local server if there is none
+                    self._prefs.quality_preset = next(
+                        (i for i, p in enumerate(QUALITY_PRESETS)
+                         if p.backend != LLMBackend.API and is_model_cached(p.llm_model.hf_repo)),
+                        0,
+                    )
+                    self._prefs.save()
+                    self._apply_prefs()
+                    self._reload_pipeline()
 
                 self._post_ui("rebuild_menu")
             else:
@@ -741,7 +733,7 @@ class DictateMenuBarApp(rumps.App):
 
         # Auto-switch STT engine based on language support:
         # ANE/Parakeet: 25 European languages
-        # Qwen3-ASR: 52 languages (incl. CJK)
+        # Qwen3-ASR: 30 languages (incl. CJK)
         # Whisper: 99+ languages
         # If current engine can't handle the language, switch to one that can.
         # When switching back, prefer the user's original engine.

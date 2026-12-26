@@ -19,11 +19,11 @@ _dictate_quality_values=(
     'api:Local API backend'
     'fast:1.5B model'
     'balanced:2B model'
-    'quality:3B model'
+    'quality:4B model'
     '0:API backend'
     '1:Fast 1.5B model'
     '2:Balanced 2B model'
-    '3:Quality 3B model'
+    '3:Quality 4B model'
 )
 
 _dictate_stt_values=(

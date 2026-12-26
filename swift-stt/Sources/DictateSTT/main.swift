@@ -16,13 +16,30 @@ func exitError(_ message: String) -> Never {
     exit(1)
 }
 
+// MARK: - Models
+
+func isDownloaded(_ version: AsrModelVersion) -> Bool {
+    AsrModels.modelsExist(at: AsrModels.defaultCacheDirectory(for: version), version: version)
+}
+
+/// Loads the model, downloading it first if needed. Someone who already has v3 keeps
+/// dictating with it while Ultra downloads for the next launch.
+func loadModels(_ version: AsrModelVersion) async throws -> AsrModels {
+    if version == .ultra, !isDownloaded(.ultra), isDownloaded(.v3) {
+        fputs("Using Parakeet v3 while Parakeet Ultra downloads\n", stderr)
+        Task.detached { _ = try? await AsrModels.download(version: .ultra) }
+        return try await AsrModels.downloadAndLoad(version: .v3)
+    }
+    return try await AsrModels.downloadAndLoad(version: version)
+}
+
 // MARK: - Transcription
 
 func runTranscribe(args: ArraySlice<String>) async {
     var filePath: String?
     var useStdin = false
     var sampleRate = 16000
-    var modelVersion: AsrModelVersion = .v3
+    var modelVersion: AsrModelVersion = .ultra
 
     var i = args.startIndex
     while i < args.endIndex {
@@ -39,9 +56,9 @@ func runTranscribe(args: ArraySlice<String>) async {
         case "--model-version":
             i += 1
             guard i < args.endIndex else {
-                exitError("--model-version requires v2 or v3")
+                exitError("--model-version requires ultra, v3 or v2")
             }
-            modelVersion = args[i] == "v2" ? .v2 : .v3
+            modelVersion = args[i] == "v2" ? .v2 : args[i] == "v3" ? .v3 : .ultra
         default:
             if arg.hasPrefix("-") {
                 exitError("unknown option: \(arg)")
@@ -60,7 +77,7 @@ func runTranscribe(args: ArraySlice<String>) async {
 
     let models: AsrModels
     do {
-        models = try await AsrModels.downloadAndLoad(version: modelVersion)
+        models = try await loadModels(modelVersion)
     } catch {
         exitError("failed to download/load models: \(error.localizedDescription)")
     }
@@ -129,7 +146,7 @@ func loadAsrManager(modelVersion: AsrModelVersion) async -> AsrManager {
 
     let models: AsrModels
     do {
-        models = try await AsrModels.downloadAndLoad(version: modelVersion)
+        models = try await loadModels(modelVersion)
     } catch {
         exitError("failed to download/load models: \(error.localizedDescription)")
     }
@@ -167,7 +184,7 @@ func transcribeFile(_ filePath: String, using asrManager: AsrManager) async -> [
 }
 
 func runServe(args: ArraySlice<String>) async {
-    var modelVersion: AsrModelVersion = .v3
+    var modelVersion: AsrModelVersion = .ultra
 
     var i = args.startIndex
     while i < args.endIndex {
@@ -176,9 +193,9 @@ func runServe(args: ArraySlice<String>) async {
         case "--model-version":
             i += 1
             guard i < args.endIndex else {
-                exitError("--model-version requires v2 or v3")
+                exitError("--model-version requires ultra, v3 or v2")
             }
-            modelVersion = args[i] == "v2" ? .v2 : .v3
+            modelVersion = args[i] == "v2" ? .v2 : args[i] == "v3" ? .v3 : .ultra
         default:
             exitError("unknown option: \(arg)")
         }
@@ -233,9 +250,9 @@ struct DictateSTTCLI {
             dictate-stt: ANE-accelerated speech-to-text for Dictate
 
             Usage:
-              dictate-stt transcribe <path.wav> [--model-version v2|v3]
+              dictate-stt transcribe <path.wav> [--model-version ultra|v3|v2]
               dictate-stt transcribe --stdin --sample-rate <rate>
-              dictate-stt serve [--model-version v2|v3]
+              dictate-stt serve [--model-version ultra|v3|v2]
               dictate-stt check
 
             Commands:

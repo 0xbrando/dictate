@@ -37,11 +37,11 @@ def detect_chip() -> str:
 def recommended_quality_preset() -> int:
     """Return the best quality preset index for this hardware.
 
-    Presets: [0]=API, [1]=Qwen2.5-1.5B, [2]=Qwen3.5-2B, [3]=Qwen2.5-3B
+    Presets: [0]=API, [1]=Qwen2.5-1.5B, [2]=Qwen3.5-2B, [3]=Qwen3.5-4B
     """
     chip = detect_chip().lower()
     if "ultra" in chip or "max" in chip:
-        return 3  # Max quality - 3B (plenty fast on Ultra/Max)
+        return 3  # Max quality - 4B (plenty fast on Ultra/Max)
     return 2  # Balanced - Qwen3.5-2B (good default for all chips)
 
 
@@ -124,8 +124,8 @@ QUALITY_PRESETS: list[QualityPreset] = [
         description="Default, best speed/quality tradeoff",
     ),
     QualityPreset(
-        label="Quality (3B)",
-        llm_model=LLMModel.QWEN_3B,
+        label="Quality (4B)",
+        llm_model=LLMModel.QWEN35_4B,
         description="Slower, best polish",
     ),
 ]
@@ -179,14 +179,14 @@ STT_PRESETS: list[STTPreset] = [
     STTPreset(
         label="ANE (Neural Engine)",
         engine=STTEngine.ANE,
-        model="parakeet-tdt-v3-coreml",
+        model="parakeet-ultra-coreml",
         description="ANE-accelerated, frees GPU",
     ),
     STTPreset(
         label="Qwen3-ASR",
         engine=STTEngine.QWEN3_ASR,
         model="mlx-community/Qwen3-ASR-0.6B-8bit",
-        description="52 languages, fast",
+        description="30 languages, fast",
     ),
     STTPreset(
         label="Parakeet",

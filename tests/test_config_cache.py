@@ -14,8 +14,47 @@ import pytest
 from dictate.config import delete_cached_model, get_cached_model_disk_size
 
 
+def _shared_model(home, monkeypatch, repo):
+    """A 2 KB model stored the way Hugging Face stores it, with the file in the folder all models share."""
+    shared = pytest.importorskip("huggingface_hub.utils._shared_blobs")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    hub = home / ".cache" / "huggingface" / "hub"
+    model_dir = hub / f"models--{repo.replace('/', '--')}"
+    (model_dir / "blobs").mkdir(parents=True)
+    commit = model_dir / "snapshots" / repo.replace("/", "-")  # Real commit names are unique
+    commit.mkdir(parents=True)
+    (model_dir / "blobs" / "f00").write_bytes(b"\x00" * 2048)
+    (commit / "model.safetensors").symlink_to("../../blobs/f00")
+    assert shared.publish_blob_to_shared_store(
+        blob_path=str(model_dir / "blobs" / "f00"), xet_hash="a" * 64, cache_dir=hub, expected_size=2048
+    )
+    return model_dir
+
+
 class TestDeleteCachedModel:
     """Tests for delete_cached_model()."""
+
+    def test_frees_the_space_unless_another_model_uses_the_file(self, tmp_path, monkeypatch):
+        first = _shared_model(tmp_path, monkeypatch, "test/first")
+        second = _shared_model(tmp_path, monkeypatch, "test/second")
+        weights = (second / "blobs" / "f00").resolve()
+
+        assert delete_cached_model("test/first")
+        assert not first.exists()
+        assert weights.stat().st_size == 2048  # The second model still needs it.
+
+        assert delete_cached_model("test/second")
+        assert not weights.exists()
+
+    def test_frees_the_space_when_the_cache_is_a_link_to_another_disk(self, tmp_path, monkeypatch):
+        weights = (_shared_model(tmp_path, monkeypatch, "test/model") / "blobs" / "f00").resolve()
+        home = tmp_path / "home"
+        home.mkdir()
+        (home / ".cache").symlink_to(tmp_path / ".cache")
+        monkeypatch.setattr(Path, "home", lambda: home)
+
+        assert delete_cached_model("test/model")
+        assert not weights.exists()
 
     def test_delete_existing_model_real(self, tmp_path, monkeypatch):
         """Deletes model dir and returns True using real filesystem."""
@@ -121,6 +160,23 @@ class TestGetCachedModelDiskSize:
         # Should account for all files
         assert result != "Unknown"
         assert "B" in result or "KB" in result
+
+    def test_counts_each_file_once(self, tmp_path, monkeypatch):
+        """Hugging Face keeps the file in blobs and a link to it in snapshots."""
+        model_dir = tmp_path / ".cache" / "huggingface" / "hub" / "models--test--linked"
+        (model_dir / "blobs").mkdir(parents=True)
+        (model_dir / "snapshots" / "abc123").mkdir(parents=True)
+        (model_dir / "blobs" / "f00").write_bytes(b"\x00" * 2048)
+        (model_dir / "snapshots" / "abc123" / "model.safetensors").symlink_to(model_dir / "blobs" / "f00")
+
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        assert get_cached_model_disk_size("test/linked") == "2.0 KB"
+
+    def test_counts_files_kept_in_the_shared_folder(self, tmp_path, monkeypatch):
+        """Newer Hugging Face versions keep large files outside the model's own folder."""
+        model_dir = _shared_model(tmp_path, monkeypatch, "test/shared")
+        assert get_cached_model_disk_size("test/shared") == "2.0 KB"
+        assert model_dir.is_dir()
 
     def test_empty_model_dir(self, tmp_path, monkeypatch):
         """Empty model dir returns 0 B."""

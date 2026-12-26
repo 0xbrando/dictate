@@ -964,6 +964,16 @@ class TestBuildManageModelsMenu:
             # At least has cache path + Open in Finder
             assert len(menu._children) >= 2
 
+    @pytest.mark.parametrize("on_disk", [True, False])
+    def test_the_old_quality_model_is_listed_only_while_on_disk(self, mock_app, on_disk):
+        with (
+            patch("dictate.menubar.is_model_cached", side_effect=lambda repo: on_disk and "Qwen2.5-3B" in repo),
+            patch("dictate.menubar.get_cached_model_disk_size", return_value="1.6 GB"),
+        ):
+            menu = mock_app._build_manage_models_menu()
+        titles = [c.title for c in menu._children if c and hasattr(c, "title")]
+        assert ("Old Quality (3B) (1.6 GB)" in titles) == on_disk
+
     def test_manage_models_cache_path(self, mock_app):
         with (
             patch("dictate.menubar.is_model_cached", return_value=True),
@@ -1601,56 +1611,25 @@ class TestOnDeleteModelR4:
             mock_reload.assert_called_once()
             mock_apply.assert_called_once()
 
-    def test_delete_active_switches_to_cached_fallback(self, mock_app):
-        """When deleting active model, should switch to API if available first (lines 514-528)."""
-        from dictate.config import LLMBackend
+    def test_delete_active_switches_to_a_model_you_still_have(self, mock_app):
         from dictate.presets import QUALITY_PRESETS
 
-        # Find first API preset (typically index 0) and a local preset
-        api_preset_idx = None
-        local_preset_idx = None
-
-        for i, preset in enumerate(QUALITY_PRESETS):
-            if preset.backend == LLMBackend.API and api_preset_idx is None:
-                api_preset_idx = i
-            elif preset.backend != LLMBackend.API and local_preset_idx is None:
-                local_preset_idx = i
-
-        if local_preset_idx is None:
-            pytest.skip("Need at least one local preset")
-
-        # Set active preset to local
-        mock_app._prefs.quality_preset = local_preset_idx
-        hf_repo = QUALITY_PRESETS[local_preset_idx].llm_model.hf_repo
-
-        # Use PropertyMock to track assignments properly
-        saved_preset_idx = []
-
-        def capture_save():
-            saved_preset_idx.append(mock_app._prefs.quality_preset)
-
-        mock_app._prefs.save.side_effect = capture_save
-
+        mock_app._prefs.quality_preset = 3
         sender = _MockMenuItem()
-        sender._preset_label = QUALITY_PRESETS[local_preset_idx].label
-        sender._hf_repo = hf_repo
-        sender._size = "1.5 GB"
-
+        sender._hf_repo = QUALITY_PRESETS[3].llm_model.hf_repo
         _mock_rumps.alert = MagicMock(return_value=1)
+        still_here = QUALITY_PRESETS[2].llm_model.hf_repo
 
         with (
             patch("dictate.menubar.delete_cached_model", return_value=True),
-            patch("dictate.menubar.is_model_cached", return_value=False),
+            patch("dictate.menubar.is_model_cached", side_effect=lambda repo: repo == still_here),
             patch.object(mock_app, "_reload_pipeline") as mock_reload,
-            patch.object(mock_app, "_apply_prefs") as mock_apply,
+            patch.object(mock_app, "_apply_prefs"),
         ):
             mock_app._on_delete_model(sender)
 
-            # Should have switched to API preset if available, otherwise next cached
-            expected_fallback = api_preset_idx if api_preset_idx is not None else local_preset_idx
-            assert mock_app._prefs.quality_preset == expected_fallback
-            mock_reload.assert_called_once()
-            mock_apply.assert_called_once()
+        assert mock_app._prefs.quality_preset == 2
+        mock_reload.assert_called_once()
 
 
 class TestOnQualitySelectR4:
