@@ -34,3 +34,14 @@ I ran the sample sentence above through `TranscriptionPipeline` on an M5 Max. Ea
 | Qwen3.5 2B 4-bit | 4,320,972,592 |
 
 I used the **peak memory footprint** reported by macOS `/usr/bin/time -l`, including model loading. The README rounds to decimal GB. This measures the Python process with speech and cleanup in the same process. It excludes the menu, microphone capture, other apps and the operating system. The Swift helper runs separately, so the speed results above use a different setup. Longer recordings and different models can change memory use.
+
+## Input language
+
+I used the same 4.24-second English clip on the M5 Max. I warmed each setting once, then timed ten calls per setting to each transcriber, alternating which setting ran first. Both settings produced the same words. These medians cover recognition only, with audio already in memory.
+
+| Speech engine | Auto-detect | English |
+| --- | ---: | ---: |
+| Whisper Large V3 Turbo on MLX | 211.9 ms | 121.3 ms |
+| Parakeet v3 on MLX | 48.7 ms | 50.4 ms |
+
+Whisper can skip language detection when you tell it what to expect. Parakeet uses the same recognition path either way. The small difference between its two runs is timing variation. To repeat the Whisper test in the app, choose the input language first, then check **Advanced...** and **STT Engine**. Changing the language can switch the engine.
