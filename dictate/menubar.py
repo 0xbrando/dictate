@@ -93,6 +93,8 @@ class DictateMenuBarApp(rumps.App):
         self._apply_prefs()
 
         self._welcome = None
+        self._shortcut_issue = ""
+        self._next_shortcut_check = 0.0
         self._welcome_id = 0
         self._practice_id = 0
         self._work_queue: queue.Queue[tuple[NDArray[np.int16], int]] = queue.Queue()
@@ -169,12 +171,12 @@ class DictateMenuBarApp(rumps.App):
                 self._recent = self._recent[:MAX_RECENT_ITEMS]
                 self._build_menu()
 
+        if getattr(sys, "frozen", False):
+            self._check_shortcut()
+            if self._shortcut_issue and self._status_item.title.startswith("● Ready"):
+                self._status_item.title = "○ " + self._shortcut_issue
         if self._welcome is not None:
             self._welcome.refresh()
-        if getattr(sys, "frozen", False) and not hasattr(self, "_listener"):
-            from dictate.output import _accessibility_trusted
-            if _accessibility_trusted():
-                self._start_keyboard_listener()
 
         # Detect audio device hot-plug/unplug
         now = time.time()
@@ -261,7 +263,9 @@ class DictateMenuBarApp(rumps.App):
         ]
 
     def _on_status_click(self, sender: rumps.MenuItem) -> None:
-        if sender.title.endswith(" · Click to retry") and not self._is_recording:
+        if sender.title.endswith(" · Open setup"):
+            self._show_welcome()
+        elif sender.title.endswith(" · Click to retry") and not self._is_recording:
             self._reload_pipeline()
 
     def _show_welcome(self) -> None:
@@ -1121,6 +1125,40 @@ class DictateMenuBarApp(rumps.App):
         self._worker.start()
 
     # ── Keyboard listener (pynput — own CFRunLoop thread) ──────────
+
+    def _check_shortcut(self) -> None:
+        from dictate.output import _accessibility_trusted
+        from dictate.welcome import mic_allowed
+
+        now = time.monotonic()
+        if now < self._next_shortcut_check or self._stop_event.is_set():
+            return
+        self._next_shortcut_check = now + 1
+        previous = self._shortcut_issue
+        listener = getattr(self, "_listener", None)
+        if not mic_allowed():
+            issue = "Allow Microphone · Open setup"
+        elif not _accessibility_trusted():
+            issue = "Allow Accessibility · Open setup"
+        elif listener is None or not listener.is_alive():
+            # pynput can exit without raising when macOS refuses its event tap.
+            issue = "Starting shortcut…" if listener is None else "Shortcut unavailable · Open setup"
+            if listener is not None:
+                self._next_shortcut_check = now + 5
+                if self._is_recording:
+                    self._recording_locked = self._ptt_held = False
+                    self._stop_recording()
+            self._start_keyboard_listener()
+        else:
+            issue = ""
+        if issue != previous:
+            self._shortcut_issue = issue
+            logger.info("Shortcut: %s", issue or "listening")
+            if previous and self._status_item.title == "○ " + previous:
+                if issue:
+                    self._status_item.title = "○ " + issue
+                elif self._pipeline:
+                    self._status_item.title = "● " + self._ready_status(self._pipeline)
 
     def _start_keyboard_listener(self) -> None:
         from pynput import keyboard

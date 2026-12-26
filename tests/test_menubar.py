@@ -2084,3 +2084,41 @@ def test_practice_never_pastes_or_enters_history(mock_app, destination):
     assert not mock_app._recent
     if mock_app._welcome is not None:
         assert mock_app._welcome.transcript == ("Only here" if destination == "open" else "")
+
+
+def test_desktop_shortcut_recovers_after_permission_and_dead_listener(mock_app):
+    welcome = MagicMock()
+    welcome.mic_allowed.return_value = True
+    mock_app._pipeline = MagicMock(cleanup_available=True)
+    mock_app._post_ui("status", "Ready")
+    with (
+        patch.dict(sys.modules, {"dictate.welcome": welcome}),
+        patch.object(sys, "frozen", True, create=True),
+        patch("dictate.output._accessibility_trusted", return_value=False) as access,
+        patch.object(mock_app, "_start_keyboard_listener") as start,
+        patch.object(mock_app, "_show_welcome") as show,
+    ):
+        mock_app._poll_ui(None)
+        assert "Allow Accessibility" in mock_app._status_item.title
+        mock_app._on_status_click(mock_app._status_item)
+        show.assert_called_once()
+        start.assert_not_called()
+        access.return_value = True
+        mock_app._next_shortcut_check = 0
+        mock_app._poll_ui(None)
+        start.assert_called_once()
+        mock_app._listener = MagicMock()
+        mock_app._listener.is_alive.return_value = False
+        mock_app._next_shortcut_check = 0
+        mock_app._poll_ui(None)
+        mock_app._poll_ui(None)
+        assert start.call_count == 2
+        assert "Shortcut unavailable" in mock_app._status_item.title
+        mock_app._listener.is_alive.return_value = True
+        mock_app._next_shortcut_check = 0
+        mock_app._poll_ui(None)
+        assert mock_app._status_item.title == "● Ready"
+        welcome.mic_allowed.return_value = False
+        mock_app._next_shortcut_check = 0
+        mock_app._poll_ui(None)
+        assert "Allow Microphone" in mock_app._status_item.title

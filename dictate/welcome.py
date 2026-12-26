@@ -103,11 +103,14 @@ class Welcome(A.NSObject):
             return
         self.next_check = now + 0.3
         mic, access = mic_allowed(), _accessibility_trusted()
-        for button, allowed, title in [(self.mic, mic, "Allow"), (self.access, access, "Open Settings")]:
+        mic_title = "Allow" if AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio) == 0 else "Open Settings"
+        for button, allowed, title in [(self.mic, mic, mic_title), (self.access, access, "Open Settings")]:
             button.setTitle_("Allowed" if allowed else title)
             button.setEnabled_(not allowed)
         app = self.app
         status = app._status_item.title[2:]
+        if app._pipeline and (status.endswith(" · Open setup") or status == "Starting shortcut…"):
+            status = app._ready_status(app._pipeline)
         retry = status.endswith(" · Click to retry")
         self.retry.setHidden_(not retry)
         self.model_name.setHidden_(retry)
@@ -117,8 +120,16 @@ class Welcome(A.NSObject):
             title, sample = "Listening…", f"Release {key} to see your words here."
         elif self.transcript:
             title, sample = "Your first dictation", self.transcript
-        elif not mic or not access:
-            title, sample = "Try a sentence", "Allow both permissions above to practice here."
+        elif not mic:
+            title, sample = "Allow microphone access", "Click the button next to Microphone to get started."
+        elif not access:
+            title = f"Enable {key} for dictation"
+            sample = "In Accessibility, turn on Dictate. If it’s already on, remove the old entry and add this copy of Dictate."
+        elif app._shortcut_issue.startswith("Shortcut unavailable"):
+            title = "The shortcut couldn’t start"
+            sample = "Quit and reopen Dictate after changing permissions. Check Input Monitoring if the shortcut still won’t start."
+        elif app._shortcut_issue:
+            title, sample = "Starting your shortcut…", f"Wait for the prompt before holding {key}."
         elif not app._pipeline or not app._audio:
             title = "Almost there"
             sample = "Connect a microphone." if app._pipeline else "Wait for the speech model to be ready."
