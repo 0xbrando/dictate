@@ -346,8 +346,24 @@ class TestIsModelCached:
             / "snapshots"
         )
         snap_dir.mkdir(parents=True)
-        (snap_dir / "abc123").mkdir()  # a snapshot
+        snapshot = snap_dir / "abc123"
+        snapshot.mkdir()
+        assert not is_model_cached("mlx-community/Qwen2.5-3B-Instruct-4bit")
+        (snapshot / "config.json").write_text("{}")
+        (snapshot / "tokenizer.json").write_text("{}")
+        assert not is_model_cached("mlx-community/Qwen2.5-3B-Instruct-4bit")
+        (snapshot / "model.safetensors").write_bytes(b"weights")
         assert is_model_cached("mlx-community/Qwen2.5-3B-Instruct-4bit") is True
+
+    def test_interrupted_sharded_download(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        snap = tmp_path / ".cache/huggingface/hub/models--org--test/snapshots/rev"
+        snap.mkdir(parents=True)
+        (snap / "config.json").write_text("{}")
+        (snap / "model-00001-of-00002.safetensors").write_bytes(b"part")
+        assert not is_model_cached("org/test")
+        (snap / "model-00002-of-00002.safetensors").write_bytes(b"rest")
+        assert is_model_cached("org/test")
 
     def test_model_not_cached_dir_not_exists(self, tmp_path, monkeypatch):
         """Test is_model_cached returns False when directory doesn't exist."""

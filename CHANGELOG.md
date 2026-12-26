@@ -7,6 +7,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+- The waveform stays in the Mac menu bar. Click a failed model status to retry. Dictate waits for the speech model before recording.
+- Setup, `dictate status` and `dictate doctor` now show the speech engine Dictate can use. Opening Dictate again skips duplicate downloads.
+- Successful pastes no longer put your words in macOS notifications. You can still find them in **Recent**.
+- Qwen3-ASR uses the input language you selected. Short clips in local server mode pick up language and writing style changes without a restart.
+
 - **Try Dictate…** checks paste access and opens TextEdit on request. The shorter terminal guide shows your shortcut and no longer announces success after a failed model download.
 
 - Text cleanup now accepts only servers on this Mac. Dictate ignores `DICTATE_ALLOW_REMOTE_API` and skips cleanup for blocked addresses or model names containing `cloud`. Universal Clipboard still works through macOS.
