@@ -99,10 +99,13 @@ class TestRunDoctor:
 
     def test_doctor_warns_model_not_cached(self, capsys):
         patches = self._base_patches(model_cached=False)
-        result = self._run_with_patches(patches)
-        assert result == 0  # Warning only
+        from dictate.presets import Preferences
+        with patch.object(Preferences, "load", return_value=Preferences(stt_preset=2)):
+            result = self._run_with_patches(patches)
+        assert result == 0
         captured = capsys.readouterr()
-        assert "not downloaded" in captured.out
+        assert "Parakeet · download needed on launch" in captured.out
+        assert "Whisper" not in captured.out
 
     def test_doctor_handles_sounddevice_error(self):
         patches = self._base_patches(sounddevice_ok=False)
