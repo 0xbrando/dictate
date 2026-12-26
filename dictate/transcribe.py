@@ -1029,6 +1029,22 @@ class TranscriptionPipeline:
             logger.exception("Cleanup model failed to load, dictation will be typed as spoken")
             self.cleanup_available = False
 
+    def warm_up(self) -> None:
+        """Prime the loaded local models without recording or emitting a dictation."""
+        if isinstance(self._whisper, (ANETranscriber, ParakeetTranscriber)):
+            import numpy as np
+
+            try:
+                self._whisper.transcribe(np.zeros(self._sample_rate, dtype=np.int16), self._sample_rate)
+            except Exception:
+                logger.debug("Speech warmup skipped", exc_info=True)
+        if (self.cleanup_available and self._llm_config.enabled
+                and self._llm_config.writing_style != "raw" and isinstance(self._cleaner, TextCleaner)):
+            try:
+                self._cleaner.cleanup("Ready.")
+            except Exception:
+                logger.debug("Cleanup warmup skipped", exc_info=True)
+
     def _preload_cleanup(self, on_progress=None) -> None:
         from dictate.config import get_model_size_str, is_model_cached
         from dictate.model_download import download_model

@@ -29,7 +29,7 @@ def main() -> int:
         return 0
 
     # Finder can add arguments. Never forward them to the package management CLI.
-    sys.argv[1:] = ["--foreground"]
+    sys.argv[1:] = ["--foreground", "--setup"] if sys.argv[1:] == ["--setup"] else ["--foreground"]
     return menubar_main.main()
 
 

@@ -112,7 +112,7 @@ Start with **Balanced** for everyday writing. **Fast** uses less memory and may 
 
 **3. Try a sentence**
 
-Pick a shortcut and a sound, or choose **Silent**. Hold the key, speak and release it to see your words and processing time. Switch **Cleanup** and repeat the sentence to compare models. Your practice text stays out of Recent and the clipboard.
+Pick a shortcut and a sound, or choose **Silent**. Hold the key, speak and release it to see your words and processing time. Switch **Cleanup** and repeat the sentence to compare models. The model you leave selected also handles everyday dictation. Your practice text stays out of Recent and the clipboard.
 
 <img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Practice box with Fast cleanup, Left Control and Soft Pop selected">
 

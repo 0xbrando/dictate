@@ -1195,20 +1195,22 @@ class TestCleanupModelUnavailable:
 class TestStartKeyboardListenerR2:
     """Test _start_keyboard_listener (lines 929-962)."""
 
+    @pytest.fixture(autouse=True)
+    def mock_shortcut(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "dictate.shortcut", MagicMock())
+
     def test_listener_starts(self, mock_app):
         mock_listener_cls = MagicMock()
         mock_listener_instance = MagicMock()
         mock_listener_cls.return_value = mock_listener_instance
-        keyboard_mock = sys.modules["pynput.keyboard"]
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._start_keyboard_listener()
         mock_listener_cls.assert_called_once()
         mock_listener_instance.start.assert_called_once()
 
     def test_ptt_starts_recording(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._start_recording = MagicMock()
         mock_app._paused = False
         mock_app._start_keyboard_listener()
@@ -1220,9 +1222,8 @@ class TestStartKeyboardListenerR2:
         mock_app._start_recording.assert_called_once()
 
     def test_ptt_release_stops(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._stop_recording = MagicMock()
         mock_app._ptt_held = True
         mock_app._recording_locked = False
@@ -1236,9 +1237,8 @@ class TestStartKeyboardListenerR2:
         mock_app._stop_recording.assert_called_once()
 
     def test_paused_ignores(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._start_recording = MagicMock()
         mock_app._paused = True
         mock_app._start_keyboard_listener()
@@ -1249,9 +1249,9 @@ class TestStartKeyboardListenerR2:
         mock_app._start_recording.assert_not_called()
 
     def test_space_locks_recording(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
+        keyboard_mock = sys.modules["pynput.keyboard"]
         keyboard_mock.Key = MagicMock()
         keyboard_mock.Key.space = "SPACE_KEY"
         mock_app._ptt_held = True
@@ -1267,9 +1267,8 @@ class TestStartKeyboardListenerR2:
         assert mock_app._recording_locked
 
     def test_locked_unlocks_on_ptt(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._stop_recording = MagicMock()
         mock_app._recording_locked = True
         mock_app._paused = False
@@ -2084,3 +2083,78 @@ def test_practice_never_pastes_or_enters_history(mock_app, destination):
     assert not mock_app._recent
     if mock_app._welcome is not None:
         assert mock_app._welcome.transcript == ("Only here" if destination == "open" else "")
+        if destination == "open":
+            assert mock_app._welcome.last_result.endswith(" ms")
+
+
+def test_desktop_shortcut_recovers_after_permission_and_dead_listener(mock_app):
+    welcome = MagicMock()
+    welcome.mic_allowed.return_value = True
+    mock_app._pipeline = MagicMock(cleanup_available=True)
+    mock_app._post_ui("status", "Ready")
+    with (
+        patch.dict(sys.modules, {"dictate.welcome": welcome}),
+        patch.object(sys, "frozen", True, create=True),
+        patch("dictate.output._accessibility_trusted", return_value=False) as access,
+        patch.object(mock_app, "_start_keyboard_listener") as start,
+        patch.object(mock_app, "_show_welcome") as show,
+    ):
+        mock_app._poll_ui(None)
+        assert "Allow Accessibility" in mock_app._status_item.title
+        mock_app._on_status_click(mock_app._status_item)
+        show.assert_called_once()
+        start.assert_not_called()
+        access.return_value = True
+        mock_app._next_shortcut_check = 0
+        mock_app._poll_ui(None)
+        start.assert_called_once()
+        mock_app._listener = MagicMock()
+        mock_app._listener.is_alive.return_value = False
+        mock_app._next_shortcut_check = 0
+        mock_app._poll_ui(None)
+        mock_app._poll_ui(None)
+        assert start.call_count == 2
+        assert "Shortcut unavailable" in mock_app._status_item.title
+        mock_app._listener.is_alive.return_value = True
+        mock_app._next_shortcut_check = 0
+        mock_app._poll_ui(None)
+        assert mock_app._status_item.title == "● Ready"
+        welcome.mic_allowed.return_value = False
+        mock_app._next_shortcut_check = 0
+        mock_app._poll_ui(None)
+        assert "Allow Microphone" in mock_app._status_item.title
+
+
+@pytest.mark.parametrize("completed,explicit,expected", [(False, False, True), (True, False, False), (True, True, True)])
+def test_desktop_waits_for_choice_only_during_setup(mock_app, completed, explicit, expected):
+    welcome = MagicMock()
+    welcome.COMPLETED.exists.return_value = completed
+    with (
+        patch.dict(sys.modules, {"dictate.welcome": welcome}),
+        patch.object(sys, "frozen", True, create=True),
+        patch.object(sys, "argv", ["Dictate", "--setup"] if explicit else ["Dictate"]),
+        patch("threading.Thread") as thread,
+    ):
+        mock_app.start_app()
+        assert mock_app._startup_pending is expected
+        if expected:
+            thread.assert_not_called()
+            mock_app._reload_pipeline()
+        thread.return_value.start.assert_called_once()
+        assert not mock_app._startup_pending
+
+
+def test_disabled_event_tap_stops_recording_before_restarting(mock_app):
+    mock_app._listener = MagicMock()
+    mock_app._listener.enabled.return_value = False
+    mock_app._ptt_held = mock_app._is_recording = True
+    with (
+        patch.dict(sys.modules, {"dictate.welcome": MagicMock()}),
+        patch("dictate.output._accessibility_trusted", return_value=True),
+        patch.object(mock_app, "_stop_recording") as stop,
+    ):
+        mock_app._check_shortcut()
+        mock_app._listener.stop.assert_called_once()
+        stop.assert_called_once()
+        assert not mock_app._ptt_held
+        assert "unavailable" in mock_app._shortcut_issue

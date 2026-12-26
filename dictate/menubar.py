@@ -92,7 +92,10 @@ class DictateMenuBarApp(rumps.App):
         self._config = Config.from_env()
         self._apply_prefs()
 
+        self._startup_pending = False
         self._welcome = None
+        self._shortcut_issue = ""
+        self._next_shortcut_check = 0.0
         self._welcome_id = 0
         self._practice_id = 0
         self._work_queue: queue.Queue[tuple[NDArray[np.int16], int]] = queue.Queue()
@@ -164,17 +167,18 @@ class DictateMenuBarApp(rumps.App):
             elif kind == "practice":
                 if self._welcome is not None and int(msg[1]) == self._welcome_id:
                     self._welcome.transcript = msg[2]
+                    self._welcome.last_result = msg[3]
             elif kind == "recent":
                 self._recent.insert(0, str(msg[1]))
                 self._recent = self._recent[:MAX_RECENT_ITEMS]
                 self._build_menu()
 
+        if getattr(sys, "frozen", False):
+            self._check_shortcut()
+            if self._shortcut_issue and self._status_item.title.startswith("● Ready"):
+                self._status_item.title = "○ " + self._shortcut_issue
         if self._welcome is not None:
             self._welcome.refresh()
-        if getattr(sys, "frozen", False) and not hasattr(self, "_listener"):
-            from dictate.output import _accessibility_trusted
-            if _accessibility_trusted():
-                self._start_keyboard_listener()
 
         # Detect audio device hot-plug/unplug
         now = time.time()
@@ -261,7 +265,9 @@ class DictateMenuBarApp(rumps.App):
         ]
 
     def _on_status_click(self, sender: rumps.MenuItem) -> None:
-        if sender.title.endswith(" · Click to retry") and not self._is_recording:
+        if sender.title.endswith(" · Open setup"):
+            self._show_welcome()
+        elif sender.title.endswith(" · Click to retry") and not self._is_recording:
             self._reload_pipeline()
 
     def _show_welcome(self) -> None:
@@ -647,7 +653,11 @@ class DictateMenuBarApp(rumps.App):
         self._build_menu()
 
     def _on_ptt_key_select(self, sender: rumps.MenuItem) -> None:
-        key_id = sender._key_id  # type: ignore[attr-defined]
+        self._set_ptt_key(sender._key_id)  # type: ignore[attr-defined]
+
+    def _set_ptt_key(self, key_id: str) -> None:
+        if self._is_recording or self._ptt_held:
+            return
         self._prefs.ptt_key = key_id
         self._prefs.save()
         self._apply_prefs()
@@ -871,7 +881,11 @@ class DictateMenuBarApp(rumps.App):
         self._build_menu()
 
     def _on_sound_select(self, sender: rumps.MenuItem) -> None:
-        idx = sender._sound_index  # type: ignore[attr-defined]
+        self._set_sound(sender._sound_index)  # type: ignore[attr-defined]
+
+    def _set_sound(self, idx: int) -> None:
+        if self._is_recording:
+            return
         self._prefs.sound_preset = idx
         self._prefs.save()
         self._apply_prefs()
@@ -1021,6 +1035,9 @@ class DictateMenuBarApp(rumps.App):
         return "Ready (cleanup unavailable) · Click to retry"
 
     def _reload_pipeline(self) -> None:
+        if self._startup_pending:
+            self._begin_startup()
+            return
         if self._reload_in_progress:
             logger.info("Pipeline reload already in progress, skipping")
             return
@@ -1038,6 +1055,7 @@ class DictateMenuBarApp(rumps.App):
                 new_pipeline.preload_models(
                     on_progress=lambda msg: self._post_ui("status", msg)
                 )
+                new_pipeline.warm_up()
                 with self._pipeline_lock:
                     running = self._pipeline
                     if running and running.cleanup_available and not new_pipeline.cleanup_available:
@@ -1065,17 +1083,22 @@ class DictateMenuBarApp(rumps.App):
             except Exception:
                 logger.warning("Could not set activation policy to Accessory")
 
-        init_thread = threading.Thread(target=self._init_pipeline, daemon=True)
-        init_thread.start()
         if getattr(sys, "frozen", False):
-            from dictate.welcome import COMPLETED, mic_allowed
-            from dictate.output import _accessibility_trusted
-            if not COMPLETED.exists() or not mic_allowed() or not _accessibility_trusted():
+            from dictate.welcome import COMPLETED
+            if not COMPLETED.exists() or "--setup" in sys.argv:
+                self._startup_pending = True
+                self._post_ui("status", "Choose a model · Open setup")
                 self._post_ui("welcome")
         else:
             self._start_keyboard_listener()
-        self._post_ui("confirm_mic")
+        if not self._startup_pending:
+            self._begin_startup()
         self.run()
+
+    def _begin_startup(self) -> None:
+        self._startup_pending = False
+        threading.Thread(target=self._init_pipeline, daemon=True).start()
+        self._post_ui("confirm_mic")
 
     def _init_pipeline(self) -> None:
         try:
@@ -1120,10 +1143,51 @@ class DictateMenuBarApp(rumps.App):
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
         self._worker.start()
 
-    # ── Keyboard listener (pynput — own CFRunLoop thread) ──────────
+    # ── Keyboard listener (AppKit) ──────────
+
+    def _check_shortcut(self) -> None:
+        from dictate.output import _accessibility_trusted
+        from dictate.welcome import mic_allowed
+
+        now = time.monotonic()
+        if now < self._next_shortcut_check or self._stop_event.is_set():
+            return
+        self._next_shortcut_check = now + 1
+        previous = self._shortcut_issue
+        listener = getattr(self, "_listener", None)
+        if not mic_allowed():
+            issue = "Allow Microphone · Open setup"
+        elif not _accessibility_trusted():
+            issue = "Allow Accessibility · Open setup"
+        elif listener is not None and listener.is_alive() and not listener.enabled():
+            issue = "Shortcut unavailable · Open setup"
+            listener.stop()
+            self._recording_locked = self._ptt_held = False
+            if self._is_recording:
+                self._stop_recording()
+        elif listener is None or not listener.is_alive():
+            issue = "Starting shortcut…" if listener is None else "Shortcut unavailable · Open setup"
+            if listener is not None:
+                listener.stop()
+                self._next_shortcut_check = now + 5
+                if self._is_recording:
+                    self._recording_locked = self._ptt_held = False
+                    self._stop_recording()
+            self._start_keyboard_listener()
+        else:
+            issue = ""
+        if issue != previous:
+            self._shortcut_issue = issue
+            logger.info("Shortcut: %s", issue or "listening")
+            if previous and self._status_item.title == "○ " + previous:
+                if issue:
+                    self._status_item.title = "○ " + issue
+                elif self._pipeline:
+                    self._status_item.title = "● " + self._ready_status(self._pipeline)
 
     def _start_keyboard_listener(self) -> None:
         from pynput import keyboard
+        from dictate.shortcut import ShortcutListener
 
         def on_press(key: keyboard.Key | keyboard.KeyCode | None) -> None:
             if self._paused:
@@ -1160,8 +1224,7 @@ class DictateMenuBarApp(rumps.App):
                 if not self._recording_locked:
                     self._stop_recording()
 
-        self._listener = keyboard.Listener(on_press=on_press, on_release=on_release)
-        self._listener.daemon = True
+        self._listener = ShortcutListener(on_press=on_press, on_release=on_release)
         self._listener.start()
 
     # ── Recording ──────────────────────────────────────────────────
@@ -1178,6 +1241,8 @@ class DictateMenuBarApp(rumps.App):
         # pending practice recording into a paste in another application.
         self._practice_id = self._welcome_id if self._welcome is not None else 0
         if self._practice_id:
+            if self._welcome is None or self._welcome.step != 3 or self._reload_in_progress:
+                return
             from dictate.welcome import mic_allowed
             if not mic_allowed():
                 return
@@ -1191,6 +1256,8 @@ class DictateMenuBarApp(rumps.App):
             self._post_ui("status", "Mic error — check connection")
             return
         self._is_recording = True
+        if self._practice_id:
+            self._post_ui("practice", str(self._practice_id), "", "")
         self._rms_history = deque([0.0] * 5, maxlen=5)
         self._post_ui("status", "Recording (Space to lock)")
         try:
@@ -1240,6 +1307,11 @@ class DictateMenuBarApp(rumps.App):
         self._work_queue.put((audio, self._practice_id))
 
     def _worker_loop(self) -> None:
+        # Prime on the transcription worker while the user can already record.
+        pipeline = self._pipeline
+        if pipeline is not None and self._work_queue.empty() and not self._stop_event.is_set():
+            pipeline.warm_up()
+        del pipeline
         while not self._stop_event.is_set():
             try:
                 audio, practice_id = self._work_queue.get(timeout=0.5)
@@ -1257,10 +1329,11 @@ class DictateMenuBarApp(rumps.App):
         if pipeline is None:
             return
         try:
+            started = time.perf_counter()
             text = pipeline.process(audio)
             if practice_id:
-                if text:
-                    self._post_ui("practice", str(practice_id), text)
+                elapsed = round((time.perf_counter() - started) * 1000)
+                self._post_ui("practice", str(practice_id), text or "", f"{elapsed} ms")
             elif text:
                 output_succeeded = self._emit_output(text)
                 # Record usage stats
@@ -1313,7 +1386,7 @@ class DictateMenuBarApp(rumps.App):
             self._audio.stop()
         self._stop_event.set()
         try:
-            self._work_queue.put_nowait(np.zeros((0,), dtype=np.int16))
+            self._work_queue.put_nowait((np.zeros((0,), dtype=np.int16), 0))
         except queue.Full:
             pass
         if self._worker and self._worker.is_alive():
