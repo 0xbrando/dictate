@@ -13,6 +13,7 @@ import logging
 import os
 import signal
 import time
+from importlib.util import find_spec
 from pathlib import Path
 
 # Disable HuggingFace telemetry — all inference is local
@@ -116,6 +117,10 @@ def _config_command(args: list[str]) -> int:
         },
         "llm_endpoint": {
             "description": "LLM API endpoint (host:port)",
+            "type": "string",
+        },
+        "api_model": {
+            "description": "Model name to ask the LLM endpoint for (Ollama needs one)",
             "type": "string",
         },
         "advanced_mode": {
@@ -237,7 +242,10 @@ def _config_command(args: list[str]) -> int:
             "sound": "sound_preset",
         }
         field_name = field_map.get(key, key)
-        setattr(prefs, field_name, resolved)
+        if key == "device_id":
+            prefs.select_device(resolved)
+        else:
+            setattr(prefs, field_name, resolved)
         prefs.save()
         display_value = "auto" if key == "device_id" and resolved is None else value
         print(f"{G}✓{N} Set {W}{key}{N} = {Y}{display_value}{N}")
@@ -266,7 +274,7 @@ def _config_command(args: list[str]) -> int:
     out_lang = next((l[1] for l in OUTPUT_LANGUAGES if l[0] == prefs.output_language), prefs.output_language)
     if prefs.device_id is None:
         device_value = "auto"
-        device_label = "Follow macOS default"
+        device_label = f"{prefs.device_name} is not connected" if prefs.device_name else "Follow macOS default"
     else:
         device_value = str(prefs.device_id)
         try:
@@ -287,6 +295,7 @@ def _config_command(args: list[str]) -> int:
     print(f"  {W}llm_cleanup{N}     {Y}{'on' if prefs.llm_cleanup else 'off'}{N}")
     print(f"  {W}sound{N}           {Y}{prefs.sound_preset}{N}  {D}({sound.label if sound else 'Unknown'}){N}")
     print(f"  {W}llm_endpoint{N}    {Y}{prefs.llm_endpoint}{N}")
+    print(f"  {W}api_model{N}       {Y}{prefs.api_model}{N}")
     print(f"  {W}advanced_mode{N}   {Y}{'on' if prefs.advanced_mode else 'off'}{N}")
     print()
     print(f"  {D}Config file: {PREFS_FILE}{N}")
@@ -381,7 +390,8 @@ def _show_status() -> int:
         print(f"  Output language: {prefs.output_language}")
         print(f"  PTT key: {prefs.ptt_key}")
         if prefs.device_id is None:
-            print("  Input device: auto (follow macOS default)")
+            missing = f", {prefs.device_name} is not connected" if prefs.device_name else ""
+            print(f"  Input device: auto (follow macOS default{missing})")
         else:
             try:
                 from dictate.audio import get_device_name
@@ -582,6 +592,15 @@ def _run_doctor() -> int:
         # Check if we can detect key events (rough proxy for accessibility)
         import Quartz  # noqa: F401
         print(f"  {G}✓{N} Quartz framework available (key detection)")
+        from dictate.output import _accessibility_trusted
+        if _accessibility_trusted():
+            print(f"  {G}✓{N} Pasting allowed from this terminal app")
+        else:
+            print(f"  {Y}⚠{N} Pasting blocked from this terminal app")
+            warnings.append(
+                "Allow your terminal app in System Settings > Privacy & Security > Accessibility, then reopen "
+                "Dictate. A copy that opens at login may need its own permission"
+            )
     except ImportError:
         print(f"  {Y}⚠{N} Quartz not available — key detection may not work")
         warnings.append("Quartz framework not available")
@@ -653,7 +672,9 @@ def _list_devices() -> int:
         return 1
 
     selected_device = next((d for d in devices if d.index == prefs.device_id), None)
-    if prefs.device_id is None:
+    if prefs.device_id is None and prefs.device_name:
+        print(f"  {Y}{prefs.device_name} is not connected. Using the macOS default input.{N}\n")
+    elif prefs.device_id is None:
         print(f"  {D}Using: follow macOS default input{N}\n")
     elif selected_device is not None:
         print(f"  {D}Using: [{selected_device.index}] {selected_device.name}{N}\n")
@@ -681,10 +702,6 @@ def _list_devices() -> int:
 def _run_update(check_only: bool = False, from_github: bool = False) -> int:
     """Update Dictate to the latest version.
 
-    Tries PyPI first (``pip install --upgrade dictate-mlx``).  If PyPI
-    fails (package not published yet), falls back to installing from
-    the GitHub repository.
-
     Args:
         check_only: Only check for a newer version — do not install.
         from_github: Force install from GitHub instead of PyPI.
@@ -703,6 +720,12 @@ def _run_update(check_only: bool = False, from_github: bool = False) -> int:
 
     print(f"\n{W}{B}Dictate Update{N}  {D}current: v{__version__}{N}\n")
 
+    if find_spec("pip") is None:  # Homebrew and uv manage their own copies
+        print("  This copy is updated by the tool that installed it:")
+        print(f"  {D}Homebrew:{N} brew update && brew upgrade dictate")
+        print(f"  {D}uv:{N}       uv tool upgrade dictate-mlx\n")
+        return 1
+
     if check_only:
         print(f"  {D}Checking for updates...{N}")
         try:
@@ -719,8 +742,7 @@ def _run_update(check_only: bool = False, from_github: bool = False) -> int:
                 else:
                     print(f"  {D}PyPI: {result.stdout.strip()}{N}")
             else:
-                print(f"  {Y}Not on PyPI yet.{N} Install from GitHub:")
-                print(f"  {D}pip install git+{GITHUB_REPO}{N}")
+                print(f"  {Y}Could not check PyPI.{N}")
         except Exception:
             print(f"  {Y}Could not check PyPI.{N}")
         print(f"\n  {D}Run 'dictate update' to install the latest version.{N}\n")
@@ -734,7 +756,6 @@ def _run_update(check_only: bool = False, from_github: bool = False) -> int:
             f"git+{GITHUB_REPO}",
         ]
     else:
-        # Try PyPI first
         print(f"  {W}Checking PyPI...{N}")
         install_cmd = [
             sys.executable, "-m", "pip", "install", "--upgrade", "dictate-mlx",
@@ -744,15 +765,6 @@ def _run_update(check_only: bool = False, from_github: bool = False) -> int:
         result = subprocess.run(
             install_cmd, capture_output=True, text=True, check=False,
         )
-
-        if result.returncode != 0 and not from_github:
-            # PyPI failed — try GitHub
-            print(f"  {Y}Not on PyPI yet — installing from GitHub...{N}")
-            result = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "--upgrade",
-                 f"git+{GITHUB_REPO}"],
-                capture_output=True, text=True, check=False,
-            )
 
         if result.returncode != 0:
             print(f"\n  {R}✗ Update failed{N}")

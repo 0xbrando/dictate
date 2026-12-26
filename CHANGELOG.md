@@ -7,6 +7,19 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `dictate config set api_model NAME` chooses the model on your own LLM server, so text
+  cleanup works with Ollama.
+
+### Fixed
+- Dictate remembers your microphone by name. It used to save a position in a list, so
+  unplugging another device could make it record from the wrong one. If your microphone is
+  missing when Dictate starts, it uses the macOS default and says so under **Input Device**.
+  If you chose a microphone before this version, check **Input Device** once after updating.
+- `dictate doctor` checks whether pasting is allowed.
+- `dictate update` no longer installs unreleased code from GitHub when an update fails, and
+  Homebrew and uv copies are told the right command. `dictate update --github` still works.
+
 ### Changed
 - Dictate no longer keeps a hidden copy of recent dictation in memory. **Recent** is the
   only list, and **Clear Recent** empties it.

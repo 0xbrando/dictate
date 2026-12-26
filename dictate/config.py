@@ -201,6 +201,7 @@ class LLMConfig:
     backend: LLMBackend = LLMBackend.LOCAL
     model_choice: LLMModel = LLMModel.QWEN25_1_5B
     api_url: str = "http://localhost:8005/v1/chat/completions"
+    api_model: str = "default"
     max_tokens: int = 4096
     temperature: float = 0.0
     output_language: str | None = None

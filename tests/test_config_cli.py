@@ -258,10 +258,22 @@ class TestConfigSet:
         devices = [AudioDevice(index=7, name="USB Mic", is_default=False)]
         with mock.patch("dictate.audio.list_input_devices", return_value=devices):
             rc = _run_config("set", "device_id", "7")
+            prefs = Preferences.load()
 
         assert rc == 0
+        assert (prefs.device_id, prefs.device_name) == (7, "USB Mic")
+
+    def test_set_api_model(self, capsys):
+        from dictate.presets import Preferences
+
+        assert Preferences.load().api_model == "default"
+        assert _run_config("set", "quality", "api") == 0
+        assert _run_config("set", "api_model", "qwen2.5:3b") == 0
         prefs = Preferences.load()
-        assert prefs.device_id == 7
+        assert prefs.api_model == "qwen2.5:3b"
+        assert prefs.discovered_model_display == "qwen2.5"  # the menu shows the model in use
+        _run_config("show")
+        assert "qwen2.5:3b" in capsys.readouterr().out
 
     def test_set_device_id_auto(self, capsys):
         from dictate.presets import Preferences

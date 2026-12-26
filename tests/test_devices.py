@@ -215,3 +215,93 @@ class TestListDevices:
         output = capsys.readouterr().out
         for i in range(10):
             assert f"Device {i}" in output
+
+
+def _plug_in(*names):
+    """The microphones macOS lists right now, numbered in order."""
+    from dictate.audio import AudioDevice
+
+    return patch(
+        "dictate.audio.list_input_devices",
+        return_value=[AudioDevice(index=i, name=name, is_default=i == 0) for i, name in enumerate(names)],
+    )
+
+
+class TestSavedMicrophone:
+    """macOS renumbers microphones as they come and go, so the saved one is found by name."""
+
+    def _choose(self, number):
+        from dictate.presets import Preferences
+
+        prefs = Preferences()
+        prefs.select_device(number)
+        prefs.save()
+
+    def _reopen(self):
+        from dictate.presets import Preferences
+
+        return Preferences.load()
+
+    def test_follows_the_microphone_to_its_new_number(self):
+        with _plug_in("iPhone", "Built-in", "Studio Mic"):
+            self._choose(2)
+        with _plug_in("Built-in", "Studio Mic", "Zoom"):
+            assert self._reopen().device_id == 1
+
+    def test_needs_the_whole_name_to_match(self):
+        with _plug_in("Built-in", "Wave XLR"):
+            self._choose(1)
+        with _plug_in("Built-in", "Wave XLR Line In", "Wave XLR"):
+            assert self._reopen().device_id == 2
+
+    def test_keeps_its_number_among_microphones_with_the_same_name(self):
+        with _plug_in("USB Mic", "USB Mic"):
+            self._choose(1)
+            assert self._reopen().device_id == 1
+
+    def test_unplugged_uses_the_default_and_comes_back(self, capsys):
+        from dictate.menubar_main import _list_devices
+
+        with _plug_in("Built-in", "Studio Mic"):
+            self._choose(1)
+        with _plug_in("Built-in", "Zoom"):
+            prefs = self._reopen()
+            assert prefs.device_id is None
+            _list_devices()
+            assert "Studio Mic is not connected" in capsys.readouterr().out
+            prefs.save()  # changing any other setting must not forget the microphone
+        with _plug_in("Zoom", "Built-in", "Studio Mic"):
+            assert self._reopen().device_id == 2
+
+    def test_choosing_the_default_forgets_the_microphone(self):
+        with _plug_in("Built-in", "Studio Mic"):
+            self._choose(1)
+            self._choose(None)
+            assert self._reopen().device_name is None
+
+    def test_learns_the_name_for_a_choice_saved_before_2_5_6(self):
+        import json
+
+        from dictate import presets
+
+        presets.PREFS_FILE.write_text(json.dumps({"device_id": 1, "_prefs_version": 8}))
+        with _plug_in("Built-in", "Studio Mic"):
+            assert self._reopen().device_id == 1
+        with _plug_in("Studio Mic", "Built-in"):
+            assert self._reopen().device_id == 0
+
+    def test_keeps_other_settings_when_the_name_cannot_be_saved(self):
+        import json
+
+        from dictate import presets
+
+        presets.PREFS_FILE.write_text(json.dumps({"device_id": 1, "writing_style": "raw", "_prefs_version": 8}))
+        with _plug_in("Built-in", "Studio Mic"), patch("dictate.presets.os.chmod", side_effect=PermissionError):
+            assert self._reopen().writing_style == "raw"
+
+    def test_keeps_the_choice_when_the_list_cannot_be_read(self):
+        with _plug_in("Built-in", "Studio Mic"):
+            self._choose(1)
+        with patch("dictate.audio.list_input_devices", side_effect=OSError("no audio")):
+            prefs = self._reopen()
+        assert (prefs.device_id, prefs.device_name) == (1, "Studio Mic")

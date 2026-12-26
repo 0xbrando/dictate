@@ -740,7 +740,7 @@ class APITextCleaner:
 
         payload = json.dumps(
             {
-                "model": "default",
+                "model": self._config.api_model,
                 "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": text},

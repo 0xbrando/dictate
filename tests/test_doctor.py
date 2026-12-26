@@ -69,6 +69,14 @@ class TestRunDoctor:
         patches = self._base_patches()
         assert self._run_with_patches(patches) == 0
 
+    @pytest.mark.parametrize("allowed", [True, False])
+    def test_doctor_checks_paste_permission(self, allowed, capsys):
+        with patch("dictate.output._accessibility_trusted", return_value=allowed):
+            assert self._run_with_patches(self._base_patches()) == 0
+        out = capsys.readouterr().out
+        assert ("All checks passed" in out) is allowed
+        assert ("Privacy & Security > Accessibility" in out) is not allowed
+
     def test_doctor_detects_old_macos(self):
         patches = self._base_patches(mac_ver=("12.0.0", ("", "", ""), ""))
         assert self._run_with_patches(patches) == 1
