@@ -159,6 +159,16 @@ class TestWhisperTranscriber:
             assert result == "Hello world."
             assert t._model_loaded is True
 
+    def test_transcribe_passes_samples_not_a_file(self, config):
+        mock_mw = _mock_mlx_whisper()
+        with patch.dict(sys.modules, {"mlx_whisper": mock_mw}):
+            t = WhisperTranscriber(config)
+            t.load_model()
+            t.transcribe(np.array([0, 16384, -32768], dtype=np.int16), 16000)
+        warm_up, spoken = (call.args[0] for call in mock_mw.transcribe.call_args_list)
+        assert warm_up.dtype == spoken.dtype == np.float32
+        assert spoken.tolist() == [0.0, 0.5, -1.0]
+
     def test_transcribe_with_language_override(self, config):
         mock_mw = _mock_mlx_whisper()
         mock_mw.transcribe.return_value = {"text": "Bonjour."}
@@ -206,6 +216,20 @@ class TestParakeetTranscriber:
     def config(self):
         return WhisperConfig(model="test-parakeet", language=None, engine=STTEngine.PARAKEET)
 
+    @pytest.fixture(autouse=True)
+    def features(self):
+        """Stand in for the library's own audio step and keep what it was given."""
+        audio = MagicMock()
+        with patch.dict(sys.modules, {"parakeet_mlx.audio": audio}):
+            yield audio.get_logmel
+
+    def test_transcribe_passes_samples_not_a_file(self, config, features):
+        t = ParakeetTranscriber(config)
+        t._model = MagicMock(**{"generate.return_value": [MagicMock(text="Hi.")]})
+        assert t.transcribe(np.array([0, 16384, -32768], dtype=np.int16), 16000) == "Hi."
+        assert features.call_args.args[0].tolist() == [0.0, 0.5, -1.0]
+        t._model.transcribe.assert_not_called()  # takes a file, which needs FFmpeg
+
     def test_init(self, config):
         t = ParakeetTranscriber(config)
         assert t._config is config
@@ -233,7 +257,7 @@ class TestParakeetTranscriber:
         mock_model = MagicMock()
         mock_result = MagicMock()
         mock_result.text = "hello world hello world"
-        mock_model.transcribe.return_value = mock_result
+        mock_model.generate.return_value = [mock_result]
 
         t = ParakeetTranscriber(config)
         t._model = mock_model
@@ -244,7 +268,7 @@ class TestParakeetTranscriber:
         mock_model = MagicMock()
         mock_result = MagicMock()
         mock_result.text = "  Hello.  "
-        mock_model.transcribe.return_value = mock_result
+        mock_model.generate.return_value = [mock_result]
 
         t = ParakeetTranscriber(config)
         t._model = mock_model
@@ -255,7 +279,7 @@ class TestParakeetTranscriber:
         mock_model = MagicMock()
         mock_result = MagicMock()
         mock_result.text = ""
-        mock_model.transcribe.return_value = mock_result
+        mock_model.generate.return_value = [mock_result]
 
         t = ParakeetTranscriber(config)
         t._model = mock_model
@@ -267,7 +291,7 @@ class TestParakeetTranscriber:
         mock_model = MagicMock()
         mock_result = MagicMock()
         mock_result.text = "Loaded."
-        mock_model.transcribe.return_value = mock_result
+        mock_model.generate.return_value = [mock_result]
         mock_parakeet.from_pretrained.return_value = mock_model
 
         with patch.dict(sys.modules, {"parakeet_mlx": mock_parakeet}):
