@@ -28,6 +28,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   missing when Dictate starts, it uses the macOS default and says so under **Input Device**.
   If you chose a microphone before this version, Dictate asks once whether it's the right one.
 - The menu no longer says it is downloading models at every launch when nothing is downloading.
+  A real download says how big it is and that it only happens once.
 - `dictate doctor` checks whether pasting is allowed.
 - `dictate update` no longer installs unreleased code from GitHub when an update fails, and
   Homebrew and uv copies are told the right command. `dictate update --github` still works.

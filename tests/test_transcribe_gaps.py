@@ -110,7 +110,7 @@ class TestPipelineLoadModels:
             with patch("dictate.model_download.download_model", side_effect=mock_download):
                 pipeline.preload_models(on_progress=lambda m: progress.append(m))
 
-        assert any("Downloading LLM" in p for p in progress)
+        assert any("one time only" in p for p in progress)
 
     def test_llm_download_failure_keeps_speech_recognition(self):
         """Dictation still works when only the LLM download fails."""
