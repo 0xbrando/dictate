@@ -4,6 +4,8 @@
 
 [first-run.png](first-run.png) pairs the launch output from `_show_launch` with a capture of the native Dictate menu. The preview uses the default shortcut, cached models, the [idle waveform](../dictate/icons.py) and an empty Recent list. Refresh it when the menu or launch instructions change.
 
+[Permissions](setup-permissions.png), [model choice](setup-model.png) and [practice](welcome.png) show the standalone Mac app preview. The native windows use example permission states and a sample sentence. Capture only the window and leave personal dictations out of the images.
+
 `terminal.png` and `menubar-icon.png` are older views of the same steps.
 
 `banner.png` is a terminal screenshot from 2.5.0. It shows a custom key, an old timing and a microphone name. Keep it out of current setup instructions.
