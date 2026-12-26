@@ -1,12 +1,28 @@
-# Dictate
+# Dictate · Local voice dictation for Mac
 
 Hold <kbd>Left Control</kbd>, say what you want to write, then let go. Dictate pastes the text wherever you're typing on your Mac.
 
-If you say “can you move the meeting to Friday”, **Clean Up** aims to give you “Can you move the meeting to Friday?” If you're dictating a prompt, you want the question itself. Choose **Raw** to skip the rewrite entirely.
+![A desk microphone between a MacBook and a Mac Studio](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/studio.png)
 
 Dictate runs on Apple Silicon. It downloads the models you choose and runs them on your Mac. You don't need an account or an API key.
 
 [Install](#install) · [Use two Macs](#use-two-macs) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Command reference](docs/guide.md)
+
+## How fast is it?
+
+“Can you move the meeting to Friday? I’ll bring my laptop and the microphone.”
+
+Dictate processed this **4.24-second** recording on an M5 Max.
+
+| What ran on the Mac | Median time |
+| --- | ---: |
+| Speech recognition alone | **40 ms** |
+| Speech recognition and Fast cleanup | **170 ms** |
+| Speech recognition and Balanced cleanup | **228 ms** |
+
+Ten runs per setting with models already loaded. I used one synthetic English clip and the Parakeet v3 speech helper. These times exclude recording, loading models and pasting. [See the method and individual timings](docs/speed.md).
+
+If you dictate a question, **Clean Up** tries to keep the question intact. Choose **Raw** to skip rewriting entirely.
 
 ## Install
 
@@ -38,6 +54,10 @@ dictate
 Both methods install published releases. For the code in this checkout, [install from source](CONTRIBUTING.md#run-the-source-version).
 
 ## Your first dictation
+
+![Dictate terminal showing the Left Control shortcut and hands-free recording](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/terminal.png)
+
+**Trying the source version?** Click the waveform and choose **Try Dictate…**. It checks whether Dictate can paste and offers to open TextEdit for a practice sentence. If you're using a published version without that menu item, follow the steps below.
 
 <img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/menubar-icon.png" width="187" alt="Three Mac menu bar icons. Dictate is the waveform on the left.">
 
@@ -94,6 +114,8 @@ The clipboard is separate from processing. Universal Clipboard, clipboard manage
 **It records but nothing appears.** Click in an editable field and try <kbd>⌘</kbd> + <kbd>V</kbd>. If the text is missing, check **Recent**. Run `dictate devices` to see which microphone macOS can use.
 
 **The menu says “Ready (cleanup skipped)”.** Dictate kept the original transcript. This can happen when the model doesn't respond or tries to answer your question instead of tidying it. Check **Quality** if it happens repeatedly.
+
+If you use Dictate, a star on [GitHub](https://github.com/0xbrando/dictate) helps other Mac users find it.
 
 For a bug, [open an issue](https://github.com/0xbrando/dictate/issues/new/choose) with a made-up example. [Report security problems privately](SECURITY.md).
 

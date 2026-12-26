@@ -406,3 +406,31 @@ class TestMain:
         ):
             result = main()
         assert result == 0
+
+
+def test_launch_uses_saved_key_without_downloading_in_foreground():
+    from io import StringIO
+    from dictate.menubar_main import _show_launch
+    from dictate.presets import Preferences
+
+    tty = StringIO()
+    with patch.object(Preferences, "load", return_value=Preferences(ptt_key="alt_l")), \
+            patch("dictate.menubar_main._first_time_download") as download:
+        _show_launch(tty, True)
+    download.assert_not_called()
+    assert "Left Option" in tty.getvalue()
+    assert "Keep this window open" in tty.getvalue()
+    assert "close Terminal" not in tty.getvalue()
+
+
+def test_failed_download_never_announces_success():
+    from io import StringIO
+    from dictate.menubar_main import _first_time_download
+    from dictate.presets import Preferences
+
+    tty = StringIO()
+    with patch("dictate.config.is_model_cached", return_value=False), \
+            patch("dictate.model_download.download_model", side_effect=OSError("offline")):
+        _first_time_download(tty, Preferences(stt_preset=2, quality_preset=2))
+    assert tty.getvalue().count("download failed") == 2
+    assert "All set" not in tty.getvalue()
