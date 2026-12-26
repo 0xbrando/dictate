@@ -1,5 +1,7 @@
 # Dictate images
 
+[studio.png](studio.png) illustrates a two-Mac setup. [terminal.png](terminal.png) renders the launch output with cached models and the default key. Refresh it when the shortcuts or launch instructions change.
+
 [menubar-icon.png](menubar-icon.png) shows the waveform on the left of the Mac menu bar. The [README](../README.md) uses it to help people find Dictate. The app draws its own waveform in [icons.py](../dictate/icons.py).
 
 `banner.png` is a terminal screenshot from 2.5.0. It shows a custom key, an old timing and a microphone name. Keep it out of current setup instructions.

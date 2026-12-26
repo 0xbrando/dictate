@@ -234,10 +234,40 @@ class DictateMenuBarApp(rumps.App):
             _with_icon(self._build_recent_menu(), "clock"),
             None,
             advanced_menu,
+            _with_icon(rumps.MenuItem("Try Dictate…", callback=self._on_try_dictate), "text.bubble"),
             None,
             _with_icon(rumps.MenuItem(pause_label, callback=self._on_pause_toggle), "play" if self._paused else "pause"),
             _with_icon(rumps.MenuItem("Quit Dictate", callback=self._on_quit, key="q"), "xmark"),
         ]
+
+    def _on_try_dictate(self, _sender: rumps.MenuItem) -> None:
+        from dictate.output import _accessibility_trusted
+
+        if self._paused:
+            popups.warn("Dictation is paused", "Choose Resume Dictation in the waveform menu first.")
+            return
+        if not _accessibility_trusted():
+            if popups.confirm(
+                "Allow Dictate to paste",
+                "Open Privacy & Security, then Accessibility. Allow Dictate or the terminal "
+                "app you started it from. Reopen Dictate after changing permissions.",
+                icon=("keyboard", "Blue"), ok="Open Settings", cancel="Later",
+            ):
+                subprocess.run(["open", "-b", "com.apple.systempreferences"], check=False)
+            return
+        if not self._pipeline:
+            popups.warn("Check the waveform menu", "Wait for Ready before trying a dictation. "
+                        "If a model fails to load, run dictate doctor in Terminal.")
+            return
+        key = dict(PTT_KEYS).get(self._prefs.ptt_key, "Left Control")
+        if popups.confirm(
+            "Try a sentence in TextEdit",
+            f"Open a blank document with ⌘N. Hold {key} and say “Can we meet on Friday?” "
+            "Release the key to paste.\n\nIf macOS asks for microphone access, allow it. "
+            "Dictate uses the clipboard, so you can also paste on a nearby Mac.",
+            icon=("waveform", "Teal"), ok="Open TextEdit", cancel="Later",
+        ):
+            subprocess.run(["open", "-a", "TextEdit"], check=False)
 
     def _build_mic_menu(self) -> rumps.MenuItem:
         mic_menu = rumps.MenuItem("Input Device")

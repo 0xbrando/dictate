@@ -2020,3 +2020,20 @@ class TestRecordStats:
 
         loaded = UsageStats.load()
         assert loaded.styles_used == {"clean": 1}
+
+
+def test_try_dictate_checks_access_before_practice(mock_app):
+    mock_app._pipeline = MagicMock()
+    mock_app._prefs.ptt_key = "alt_l"
+    with patch("dictate.output._accessibility_trusted", return_value=False) as trusted, \
+            patch("dictate.menubar.subprocess.run") as run:
+        mock_app._on_try_dictate(None)
+        assert "Accessibility" in popups.confirm.call_args.args[1]
+        run.assert_not_called()
+        popups.confirm.return_value = True
+        mock_app._on_try_dictate(None)
+        run.assert_called_once_with(["open", "-b", "com.apple.systempreferences"], check=False)
+        trusted.return_value = True
+        mock_app._on_try_dictate(None)
+        assert "Left Option" in popups.confirm.call_args.args[1]
+        run.assert_called_with(["open", "-a", "TextEdit"], check=False)
