@@ -1,13 +1,13 @@
 [build-system]
-requires = ["setuptools>=61.0,<76", "wheel"]
+requires = ["setuptools>=84.1.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "dictate-mlx"
-version = "2.5.7"
+version = "2.6.0"
 description = "Push-to-talk dictation for Apple Silicon Macs with on-device speech recognition and text cleanup."
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
 requires-python = ">=3.11"
 authors = [
     {name = "brando"}
@@ -18,7 +18,6 @@ classifiers = [
     "Environment :: MacOS X",
     "Intended Audience :: Developers",
     "Intended Audience :: End Users/Desktop",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -38,6 +37,7 @@ dependencies = [
     "pynput>=1.7.6",
     "pyperclip>=1.8.2",
     "rumps>=0.4.0",
+    "pyobjc-framework-AVFoundation; sys_platform == 'darwin'",
     "python-dotenv>=1.0.0",
 ]
 

@@ -112,7 +112,7 @@ Start with **Balanced** for everyday writing. **Fast** uses less memory and may 
 
 **3. Try a sentence**
 
-Pick a shortcut and a sound, or choose **Silent**. Hold the key, speak and release it to see your words and processing time. Switch **Cleanup** and repeat the sentence to compare models. Your practice text stays out of Recent and the clipboard.
+Pick a shortcut and a sound, or choose **Silent**. Hold the key, speak and release it to see your words and processing time. Switch **Cleanup** and repeat the sentence to compare models. The model you leave selected also handles everyday dictation. Your practice text stays out of Recent and the clipboard.
 
 <img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Practice box with Fast cleanup, Left Control and Soft Pop selected">
 
@@ -185,7 +185,7 @@ The clipboard is separate from processing. Universal Clipboard, clipboard manage
 
 ## Troubleshooting
 
-**A download stopped.** Check your connection and disk space. In 2.5.7, select **Click to retry** in the waveform menu if it appears. If cleanup is unavailable, you can still dictate. Run `dictate doctor` to see which speech engine will load.
+**A download stopped.** Check your connection and disk space. From 2.5.7 onward, select **Click to retry** in the waveform menu if it appears. If cleanup is unavailable, you can still dictate. Run `dictate doctor` to see which speech engine will load.
 
 **Nothing happens when I hold the key.** Check **Accessibility** and the key under **Advanced...**. Run `dictate doctor` for a permissions and model check.
 
