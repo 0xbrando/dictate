@@ -322,8 +322,7 @@ class DictateMenuBarApp(rumps.App):
                 progress = self._download_progress.get(hf_repo, 0)
                 
                 if cached:
-                    # Model is downloaded - show checkmark
-                    display_label = f"{preset.label} ✓"
+                    display_label = preset.label
                 elif downloading:
                     # Model is downloading - show progress
                     display_label = f"{preset.label} — downloading {int(progress)}%"
@@ -331,7 +330,8 @@ class DictateMenuBarApp(rumps.App):
                     # Model not downloaded - show size and download indicator
                     size = get_model_size_str(hf_repo)
                     display_label = f"{preset.label} ↓ {size}"
-                    
+
+                display_label += f" · {preset.description}"
             item = rumps.MenuItem(display_label, callback=self._on_quality_select)
             item.state = i == self._prefs.quality_preset
             item._preset_index = i  # type: ignore[attr-defined]

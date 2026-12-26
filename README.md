@@ -22,7 +22,17 @@ Dictate processed this **4.24-second** recording on an M5 Max.
 
 Ten runs per setting with models already loaded. I used one synthetic English clip and the Parakeet v3 speech helper. These times exclude recording, loading models and pasting. [See the method and individual timings](docs/speed.md).
 
-If you dictate a question, **Clean Up** tries to keep the question intact. Choose **Raw** to skip rewriting entirely.
+## Fast or Balanced?
+
+**Quality** chooses the model that edits your words. **Fast** uses the least memory. **Balanced** takes a little longer and is a good starting point for everyday punctuation and grammar. **Quality (4B)** uses the largest built-in model for more involved rewrites.
+
+**Writing Style** decides what comes out. Say “pick up the mic call Sam and send the notes” and the same model can give you either version.
+
+| Clean Up | Bullet Points |
+| --- | --- |
+| Pick up the mic, call Sam and send the notes. | • Pick up the mic<br>• Call Sam<br>• Send the notes |
+
+Choose **Professional** for a more formal rewrite, or **Raw** to skip editing entirely.
 
 ## Install
 
@@ -97,7 +107,7 @@ If you miss the window, select the line in **Recent** on the first Mac. That pas
 | Paste an earlier dictation | **Recent**, which holds up to 10 entries |
 | Start Dictate when you sign in | **Advanced...** then **Launch at Login** |
 
-**Quality** changes the model that edits the text. If Dictate mishears you, check **Input Device** and **Input Language** first. [The guide](docs/guide.md) covers speech engines, writing styles, model sizes and local servers.
+If Dictate mishears you, check **Input Device** and **Input Language** first. [The guide](docs/guide.md) covers speech engines, writing styles, model sizes and local servers.
 
 ## Privacy
 
