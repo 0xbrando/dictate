@@ -15,12 +15,11 @@ from pathlib import Path
 # 144 DPI → 5669 pixels-per-meter (PNG pHYs chunk)
 _PPM_144DPI = 5669
 _ICON_SIZE = 36
-_BOTTOM_PAD = 2  # shifted up slightly vs original 4
-_BAR_WIDTH = 3
-_BAR_GAP = 3
+_BAR_WIDTH = 4
+_BAR_GAP = 2
 
 # Static idle waveform
-_IDLE_HEIGHTS = [9, 15, 20, 14, 8]
+_IDLE_HEIGHTS = [10, 18, 26, 18, 10]
 
 
 def _make_waveform_grid(
@@ -28,21 +27,20 @@ def _make_waveform_grid(
     bar_width: int = _BAR_WIDTH,
     gap: int = _BAR_GAP,
     size: int = _ICON_SIZE,
-    bottom_pad: int = _BOTTOM_PAD,
 ) -> list[str]:
     grid = [["." for _ in range(size)] for _ in range(size)]
 
     num_bars = len(heights)
     total_w = num_bars * bar_width + (num_bars - 1) * gap
     start_x = (size - total_w) // 2
-    bottom_y = size - 1 - bottom_pad
 
     for i, h in enumerate(heights):
         x0 = start_x + i * (bar_width + gap)
-        top_y = bottom_y - h + 1
+        top_y = (size - h) // 2
+        bottom_y = top_y + h - 1
 
         for r in range(top_y, bottom_y + 1):
-            if r == top_y and bar_width >= 3:
+            if r in (top_y, bottom_y) and bar_width >= 3:
                 for c in range(x0 + 1, x0 + bar_width - 1):
                     if 0 <= r < size and 0 <= c < size:
                         grid[r][c] = "X"
