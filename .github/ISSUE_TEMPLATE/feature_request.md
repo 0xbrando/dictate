@@ -1,16 +1,19 @@
 ---
-name: Feature Request
-about: Suggest an improvement or new feature
+name: Feature request
+about: Describe something you'd like to do with Dictate
 title: "[Feature] "
 labels: enhancement
 assignees: ''
 ---
 
-**What problem does this solve?**
-<!-- Describe the use case -->
+## What are you trying to do?
 
-**Proposed solution**
-<!-- How would this work? -->
+<!-- Walk us through one example. Use fictional details because this issue is public. -->
 
-**Alternatives considered**
-<!-- Other approaches you thought about -->
+## Where do you get stuck?
+
+<!-- If you've found a workaround, what makes it awkward? -->
+
+## What would you like Dictate to do?
+
+<!-- A sample phrase and the result you want can be enough. -->
