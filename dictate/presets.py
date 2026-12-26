@@ -179,7 +179,7 @@ STT_PRESETS: list[STTPreset] = [
     STTPreset(
         label="ANE (Neural Engine)",
         engine=STTEngine.ANE,
-        model="parakeet-tdt-v3-coreml",
+        model="parakeet-ultra-coreml",
         description="ANE-accelerated, frees GPU",
     ),
     STTPreset(

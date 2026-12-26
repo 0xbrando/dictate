@@ -217,6 +217,16 @@ def test_ordinary_tidying_is_kept(spoken, reply):
     assert not pipeline.last_cleanup_failed
 
 
+def test_the_skipped_warning_ends_with_the_next_good_recording():
+    pipeline = _pipeline(**{"cleanup.return_value": "Canberra."})
+    assert pipeline.process(CLIP) == SPOKEN
+    assert pipeline.last_cleanup_failed
+
+    pipeline._whisper.transcribe.return_value = "Send me the notes."  # Short and tidy, so no cleanup is needed
+    assert pipeline.process(CLIP) == "Send me the notes."
+    assert not pipeline.last_cleanup_failed
+
+
 @pytest.mark.parametrize("change", [{"writing_style": "email"}, {"output_language": "es"}], ids=["style", "translation"])
 def test_rewriting_and_translating_may_change_every_word(change):
     pipeline = _pipeline(**{"cleanup.return_value": "Buenos días a todos los presentes."})

@@ -1065,6 +1065,7 @@ class TranscriptionPipeline:
     ) -> str | None:
         import time
 
+        self.last_cleanup_failed = False
         duration_s = len(audio) / self._sample_rate
         logger.info("Processing %.1fs of audio...", duration_s)
 
