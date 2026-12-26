@@ -161,12 +161,12 @@ class TestPreferences:
 
     def test_api_url_validation_blocks_remote(self):
         p = Preferences(api_url="https://evil.com/v1/chat/completions")
-        assert "localhost" in p.validated_api_url
+        assert not p.validated_api_url
 
-    def test_api_url_validation_allows_remote_with_env(self, monkeypatch):
+    def test_api_url_validation_blocks_remote_with_env(self, monkeypatch):
         monkeypatch.setenv("DICTATE_ALLOW_REMOTE_API", "1")
         p = Preferences(api_url="https://api.example.com/v1/chat/completions")
-        assert p.validated_api_url == "https://api.example.com/v1/chat/completions"
+        assert not p.validated_api_url
 
 
 # ── Preferences save/load ─────────────────────────────────────
@@ -288,14 +288,14 @@ class TestPrefsEdgeCases:
 
     def test_is_safe_api_url_invalid(self):
         """_is_safe_api_url should handle invalid URLs gracefully."""
-        from dictate.presets import Preferences
+        from dictate.api_http import is_local_url
 
         # Should return False for clearly invalid URLs
-        assert Preferences._is_safe_api_url("not-a-url") is False
-        assert Preferences._is_safe_api_url("ftp://localhost:8080") is False
+        assert is_local_url("not-a-url") is False
+        assert is_local_url("ftp://localhost:8080") is False
         # Should return True for localhost
-        assert Preferences._is_safe_api_url("http://localhost:8080/v1") is True
-        assert Preferences._is_safe_api_url("http://127.0.0.1:8080") is True
+        assert is_local_url("http://localhost:8080/v1") is True
+        assert is_local_url("http://127.0.0.1:8080") is True
 
     def test_load_v1_migration_quality_preset(self, tmp_path, monkeypatch):
         """Load v1 preferences — quality_preset migrates from v1."""

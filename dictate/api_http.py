@@ -1,7 +1,7 @@
-"""Outbound text API boundary: explicit remote opt-in, no proxies or redirects."""
+"""Outbound text API boundary: loopback only, no proxies or redirects."""
 from __future__ import annotations
 
-import os
+import re
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -12,13 +12,36 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.URLError("API redirects are disabled to protect transcript privacy")
 
 
+def is_local_url(url: str) -> bool:
+    try:
+        parsed = urlsplit(url)
+        return (
+            parsed.scheme in ("http", "https")
+            and re.fullmatch(r"(localhost|127[.]0[.]0[.]1|\[::1\])(:[0-9]+)?", parsed.netloc.lower()) is not None
+            and parsed.port != 0
+        )
+    except ValueError:
+        return False
+
+
+def local_endpoint(endpoint: str) -> str:
+    """Return a local server origin or an empty string for blocked settings."""
+    endpoint = endpoint.strip()
+    if "://" not in endpoint:
+        endpoint = "http://" + endpoint
+    if not is_local_url(endpoint):
+        return ""
+    parsed = urlsplit(endpoint)
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def allows_cleanup(url: str, model: str) -> bool:
+    # Ollama can route cloud-tagged models through a local server.
+    return is_local_url(url) and "cloud" not in model.lower()
+
+
 def api_urlopen(request: urllib.request.Request, timeout: float):
-    parsed = urlsplit(request.full_url)
-    if (parsed.scheme not in ("http", "https") or parsed.username is not None
-            or parsed.password is not None or not parsed.hostname):
-        raise urllib.error.URLError("Invalid text API URL")
-    if (parsed.hostname not in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
-            and os.environ.get("DICTATE_ALLOW_REMOTE_API") != "1"):
-        raise urllib.error.URLError("Remote text API requires DICTATE_ALLOW_REMOTE_API=1")
+    if not is_local_url(request.full_url):
+        raise urllib.error.URLError("Remote text API blocked. Use a server on this Mac.")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     return opener.open(request, timeout=timeout)

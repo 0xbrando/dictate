@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import rumps
 
+from dictate.api_http import local_endpoint
 from dictate.audio import AudioCapture, list_input_devices, play_tone
 from dictate.config import (
     Config,
@@ -716,26 +717,18 @@ class DictateMenuBarApp(rumps.App):
         """Handle custom endpoint input."""
         new_endpoint = popups.ask_text(
             "LLM Endpoint",
-            "Enter the address of your model server.",
+            "Enter the address of a model server on this Mac.",
             icon=("network", "Blue"),
             ok="Set",
             text=self._prefs.llm_endpoint,
             placeholder="localhost:11434",
         )
         if new_endpoint:
-            # Remove protocol prefix if user included it
-            if new_endpoint.startswith("http://"):
-                new_endpoint = new_endpoint[7:]
-            elif new_endpoint.startswith("https://"):
-                new_endpoint = new_endpoint[8:]
-            # Remove path if included
-            new_endpoint = new_endpoint.split("/")[0]
-            # Validate host:port format
-            import re
-            if not re.match(r'^[a-zA-Z0-9._-]+(:\d{1,5})?$', new_endpoint):
-                logger.warning("Invalid endpoint format: %s", new_endpoint)
-                popups.warn("That address won’t work", "Use a host and port, like localhost:8005.")
+            url = local_endpoint(new_endpoint)
+            if not url:
+                popups.warn("That address won’t work", "Use a server on this Mac, like localhost:11434.")
                 return
+            new_endpoint = url.removeprefix("http://")
             if new_endpoint and new_endpoint != self._prefs.llm_endpoint:
                 self._prefs.update_endpoint(new_endpoint)
                 self._prefs.save()
@@ -893,7 +886,7 @@ class DictateMenuBarApp(rumps.App):
                 Preferences.save_dictionary(words)
                 self._config.llm.dictionary = words
                 self._build_menu()
-                logger.info("Added '%s' to dictionary", new_word)
+                logger.info("Added a dictionary entry")
 
     def _on_dict_remove(self, sender: rumps.MenuItem) -> None:
         word = sender._dict_word  # type: ignore[attr-defined]
@@ -903,7 +896,7 @@ class DictateMenuBarApp(rumps.App):
             Preferences.save_dictionary(words)
             self._config.llm.dictionary = words or None
             self._build_menu()
-            logger.info("Removed '%s' from dictionary", word)
+            logger.info("Removed a dictionary entry")
 
     def _on_dict_clear(self, _sender: rumps.MenuItem) -> None:
         Preferences.save_dictionary([])
