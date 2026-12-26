@@ -327,7 +327,7 @@ tail -f ~/Library/Logs/Dictate/dictate.log
 - Audio inference is local. Optional remote text cleanup requires explicit opt-in. Output is copied to the system clipboard before pasting.
 - Temporary audio files stored in a private directory with owner-only permissions — not world-readable /tmp.
 - The ANE engine's `dictate-stt` binary is open source Swift code you build yourself from `swift-stt/`. CoreML models download from [Hugging Face](https://huggingface.co/FluidInference) on first run, then everything is cached locally.
-- Models restricted to the `mlx-community/` HuggingFace namespace only.
+- Models come only from `mlx-community/` and, for the speech helper, `FluidInference/` on Hugging Face.
 - LLM endpoints restricted to localhost by default (`DICTATE_ALLOW_REMOTE_API=1` to override).
 - Preferences and stats stored with `0o600` permissions (owner-only read/write).
 - Log rotation (5MB, 3 backups) prevents disk exhaustion.
