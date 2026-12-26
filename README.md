@@ -185,7 +185,7 @@ The clipboard is separate from processing. Universal Clipboard, clipboard manage
 
 ## Troubleshooting
 
-**A download stopped.** Check your connection and disk space. In 2.5.7, select **Click to retry** in the waveform menu if it appears. If cleanup is unavailable, you can still dictate. Run `dictate doctor` to see which speech engine will load.
+**A download stopped.** Check your connection and disk space. From 2.5.7 onward, select **Click to retry** in the waveform menu if it appears. If cleanup is unavailable, you can still dictate. Run `dictate doctor` to see which speech engine will load.
 
 **Nothing happens when I hold the key.** Check **Accessibility** and the key under **Advanced...**. Run `dictate doctor` for a permissions and model check.
 

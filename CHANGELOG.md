@@ -5,9 +5,9 @@ All notable changes to Dictate are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.6.0] - 2026-12-26
 
-- The Mac walkthrough checks permissions, shows model progress and lets you skip setup at any step.
+- The standalone Mac preview checks permissions, shows model progress and lets you skip setup at any step.
 - Pick a shortcut and sound, then compare cleanup models on a practice sentence. Practice stays out of the clipboard and Recent. The selected model carries over to everyday dictation.
 - Dictate warms up local models during startup and listens for the shortcut while the practice window is active.
 - Mac builds verify dependency hashes and check for private files and local build paths. Distribution builds require Developer ID signing and notarization.
