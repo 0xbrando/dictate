@@ -1,4 +1,4 @@
-"""Tests for the iOS-style pop-ups and menu icons."""
+"""Tests for the pop-ups and menu icons."""
 
 import re
 from pathlib import Path
@@ -10,20 +10,28 @@ import pytest
 from dictate import popups
 
 SOURCE = "".join(Path(popups.__file__).with_name(name).read_text() for name in ("menubar.py", "popups.py"))
-ICONS = sorted(set(re.findall(r'"(?!status")([a-z0-9.]+)", "([A-Z][a-z]+)"', SOURCE)))
+TILES = sorted(set(re.findall(r'"(?!status")([a-z0-9.]+)", "([A-Z][a-z]+)"', SOURCE)))
+MENU = sorted({s for row in re.findall(r"_with_icon\((.*)\)", SOURCE) for s in re.findall(r'"([a-z0-9.]{3,})"', row)})
 
 
-@pytest.mark.parametrize("symbol, color", ICONS)
-def test_every_icon_exists_and_draws(symbol, color):
-    """macOS returns nothing for an unknown symbol, which would leave a blank tile."""
+@pytest.mark.parametrize("symbol", MENU + [symbol for symbol, _ in TILES])
+def test_every_symbol_exists(symbol):
+    """macOS returns nothing for an unknown symbol, which would leave a blank space."""
     assert AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None) is not None
-    assert popups.tile(symbol, color).TIFFRepresentation() is not None
 
 
-def test_menu_icons_stay_visible_on_macos_27():
+@pytest.mark.parametrize("symbol, color", TILES)
+def test_every_tile_draws(symbol, color):
+    assert popups.tile(symbol, color, 52).TIFFRepresentation() is not None
+
+
+@pytest.mark.parametrize("symbol", MENU)
+def test_menu_icons_match_and_stay_visible_on_macos_27(symbol):
     item = AppKit.NSMenuItem.alloc().init()
-    popups.add_tile(item, "mic.fill", "Blue")
-    assert item.image() is not None
+    popups.add_icon(item, symbol)
+    assert item.image().isTemplate()  # one colour, chosen by macOS
+    assert tuple(item.image().size()) == (20, 16)
+    assert item.image().TIFFRepresentation() is not None
     if item.respondsToSelector_("preferredImageVisibility"):
         assert item.preferredImageVisibility() == 1
 

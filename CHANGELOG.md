@@ -43,7 +43,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about 3.1 GB before you can dictate. To skip that, choose **Balanced** before you update.
   The old model stays on disk until you delete it: **Manage Models > Old Quality (3B)**.
 - Pop-ups share one look: the same size, a clear icon and shorter wording. Menu rows have
-  icons too.
+  plain icons too.
 - Dictate no longer keeps a hidden copy of recent dictation in memory. **Recent** is the
   only list, and **Clear Recent** empties it.
 
