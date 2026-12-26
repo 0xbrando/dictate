@@ -116,7 +116,8 @@ class DictateMenuBarApp(rumps.App):
         self._reload_in_progress = False
         self._last_device_check: float = 0.0
         self._known_device_ids: set[int] = {d.index for d in list_input_devices()}
-        self._status_item = rumps.MenuItem("◐ Getting ready...", callback=lambda _: None)
+        self._setup_status = "Getting ready..."
+        self._status_item = rumps.MenuItem("◐ Getting ready...", callback=self._on_status_click)
         self._build_menu()
 
     # ── UI queue (thread-safe main-thread updates) ─────────────────
@@ -132,6 +133,10 @@ class DictateMenuBarApp(rumps.App):
             kind = msg[0]
             if kind == "status":
                 status_text = msg[1]
+                if self._pipeline is None and status_text != "Paused":
+                    self._setup_status = status_text
+                if status_text == "Model load failed":
+                    status_text += " · Click to retry"
                 if status_text.startswith("Ready"):
                     self._status_item.title = f"● {status_text}"
                 elif status_text == "Paused":
@@ -240,6 +245,10 @@ class DictateMenuBarApp(rumps.App):
             _with_icon(rumps.MenuItem("Quit Dictate", callback=self._on_quit, key="q"), "xmark"),
         ]
 
+    def _on_status_click(self, sender: rumps.MenuItem) -> None:
+        if sender.title.endswith(" · Click to retry") and not self._is_recording:
+            self._reload_pipeline()
+
     def _on_try_dictate(self, _sender: rumps.MenuItem) -> None:
         from dictate.output import _accessibility_trusted
 
@@ -257,7 +266,7 @@ class DictateMenuBarApp(rumps.App):
             return
         if not self._pipeline:
             popups.warn("Check the waveform menu", "Wait for Ready before trying a dictation. "
-                        "If a model fails to load, run dictate doctor in Terminal.")
+                        "If you see Click to retry, select it to reload the models.")
             return
         key = dict(PTT_KEYS).get(self._prefs.ptt_key, "Left Control")
         if popups.confirm(
@@ -604,7 +613,8 @@ class DictateMenuBarApp(rumps.App):
             self._post_ui("icon", "idle")
             logger.info("Dictation paused")
         else:
-            self._post_ui("status", "Ready")
+            status = self._ready_status(self._pipeline) if self._pipeline else self._setup_status
+            self._post_ui("status", status)
             logger.info("Dictation resumed")
         self._build_menu()
 
@@ -980,7 +990,7 @@ class DictateMenuBarApp(rumps.App):
     def _ready_status(pipeline: TranscriptionPipeline) -> str:
         if pipeline.cleanup_available:
             return "Ready"
-        return "Ready (cleanup unavailable, relaunch to retry)"
+        return "Ready (cleanup unavailable) · Click to retry"
 
     def _reload_pipeline(self) -> None:
         if self._reload_in_progress:
@@ -1123,6 +1133,8 @@ class DictateMenuBarApp(rumps.App):
     # ── Recording ──────────────────────────────────────────────────
 
     def _start_recording(self) -> None:
+        if self._pipeline is None:
+            return  # Keep setup progress or the retry action visible.
         if self._audio is None:
             self._post_ui("status", "No microphone detected")
             return
@@ -1166,7 +1178,7 @@ class DictateMenuBarApp(rumps.App):
         self._post_ui("icon", "idle")
 
         if duration < self._config.min_hold_to_process_s:
-            self._post_ui("status", "Ready")
+            self._post_ui("status", self._ready_status(self._pipeline) if self._pipeline else self._setup_status)
             return
 
         # Only play stop tone for real dictations (not accidental taps)
@@ -1211,12 +1223,10 @@ class DictateMenuBarApp(rumps.App):
                 self._record_stats(text, audio)
                 if not output_succeeded:
                     return  # Keep the actionable output error visible.
-                if pipeline.last_cleanup_failed:
+                if pipeline.cleanup_available and pipeline.last_cleanup_failed:
                     self._post_ui("status", "Ready (cleanup skipped)")
-                else:
-                    self._post_ui("status", "Ready")
-            else:
-                self._post_ui("status", "Ready")
+                    return
+            self._post_ui("status", self._ready_status(pipeline))
         except RuntimeError as e:
             logger.error("Processing error: %s", e)
             self._post_ui("status", f"Error: {e}")
@@ -1241,7 +1251,6 @@ class DictateMenuBarApp(rumps.App):
         self._post_ui("recent", text)
         try:
             self._output.output(text)
-            self._post_ui("notify", text)
             return True
         except PastePermissionError:
             logger.warning("Paste blocked by Accessibility permission; text saved to Recent")

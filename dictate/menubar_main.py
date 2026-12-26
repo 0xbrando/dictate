@@ -312,10 +312,33 @@ def _config_command(args: list[str]) -> int:
     return 0
 
 
+def _speech_setup(prefs):
+    from dictate.config import WhisperConfig
+    from dictate.presets import STT_PRESETS
+    from dictate.transcribe import resolve_speech_config
+
+    speech = resolve_speech_config(WhisperConfig(engine=prefs.stt_engine, model=prefs.stt_model))
+    label = next(p.label for p in STT_PRESETS if p.engine == speech.engine)
+    if speech.engine != prefs.stt_engine:
+        requested = next(p.label for p in STT_PRESETS if p.engine == prefs.stt_engine)
+        label += f" · {requested} unavailable"
+    return speech, label
+
+
+def _speech_status(prefs) -> str:
+    from dictate.config import STTEngine, is_model_cached
+
+    speech, label = _speech_setup(prefs)
+    if speech.engine == STTEngine.ANE:
+        return f"{label} · helper installed, manages its own models"
+    state = "cached" if is_model_cached(speech.model) else "download needed on launch"
+    return f"{label} · {state}"
+
+
 def _show_status() -> int:
     """Show system info and model status for troubleshooting."""
     from dictate import __version__
-    from dictate.config import is_model_cached, get_cached_model_disk_size, WHISPER_MODEL
+    from dictate.config import is_model_cached, get_cached_model_disk_size
     from dictate.presets import (
         Preferences, QUALITY_PRESETS, STT_PRESETS, WRITING_STYLES,
         PREFS_DIR, PREFS_FILE,
@@ -357,10 +380,8 @@ def _show_status() -> int:
 
     # Models
     print(f"  {W}Models{N}")
-    whisper_cached = is_model_cached(WHISPER_MODEL)
-    whisper_size = get_cached_model_disk_size(WHISPER_MODEL) if whisper_cached else "not downloaded"
-    st = f"{G}✓{N}" if whisper_cached else f"{R}✗{N}"
-    print(f"  {st} Whisper: {WHISPER_MODEL} ({whisper_size})")
+    prefs = Preferences.load()
+    print(f"  Speech: {_speech_status(prefs)}")
 
     # Check Parakeet
     from dictate.mlx_check import is_mlx_available
@@ -386,12 +407,11 @@ def _show_status() -> int:
     print(f"  {W}Preferences{N}")
     print(f"  Config dir: {PREFS_DIR}")
     if PREFS_FILE.exists():
-        prefs = Preferences.load()
         quality = QUALITY_PRESETS[prefs.quality_preset] if prefs.quality_preset < len(QUALITY_PRESETS) else None
         stt = STT_PRESETS[prefs.stt_preset] if prefs.stt_preset < len(STT_PRESETS) else None
         style_name = next((s[1] for s in WRITING_STYLES if s[0] == prefs.writing_style), prefs.writing_style)
         print(f"  Quality: {quality.label if quality else 'Unknown'}")
-        print(f"  STT: {stt.label if stt else 'Unknown'}")
+        print(f"  Preferred speech engine: {stt.label if stt else 'Unknown'}")
         print(f"  Writing style: {style_name}")
         print(f"  LLM cleanup: {'on' if prefs.llm_cleanup else 'off'}")
         print(f"  Input language: {prefs.input_language}")
@@ -472,7 +492,7 @@ def _show_stats() -> int:
 def _run_doctor() -> int:
     """Run diagnostic checks and report issues."""
     from dictate import __version__
-    from dictate.config import is_model_cached, WHISPER_MODEL
+    from dictate.presets import Preferences, PREFS_FILE
 
     W = "\033[97m"
     G = "\033[32m"
@@ -541,13 +561,8 @@ def _run_doctor() -> int:
         print(f"  {Y}⚠{N} Could not check microphone: {e}")
         warnings.append("Could not query audio devices — sounddevice may not be installed")
 
-    # 5. Check Whisper model
-    print()
-    if is_model_cached(WHISPER_MODEL):
-        print(f"  {G}✓{N} Whisper model cached")
-    else:
-        print(f"  {Y}⚠{N} Whisper model not downloaded yet")
-        warnings.append(f"Whisper model ({WHISPER_MODEL}) will download on first use (~1.5 GB)")
+    prefs = Preferences.load()
+    print(f"\n  Speech: {_speech_status(prefs)}")
 
     # 6. Check Parakeet
     from dictate.mlx_check import is_mlx_available
@@ -562,12 +577,10 @@ def _run_doctor() -> int:
             import parakeet_mlx  # noqa: F401
             print(f"  {G}✓{N} Parakeet STT available")
         except ImportError:
-            print(f"  {D}○{N} Parakeet not installed (optional — Whisper is default)")
+            print(f"  {D}○{N} Parakeet MLX not installed")
 
     # 7. Check LLM endpoint (if configured for API mode)
-    from dictate.presets import Preferences, PREFS_FILE
     if PREFS_FILE.exists():
-        prefs = Preferences.load()
         if prefs.is_api_backend:
             import urllib.request
             import urllib.error
@@ -863,9 +876,9 @@ def _first_time_download(tty, prefs) -> None:
     """Show progress for missing models before starting the background app."""
     try:
         from dictate.config import is_model_cached
-        from dictate.presets import QUALITY_PRESETS, STT_PRESETS
-        stt = STT_PRESETS[min(prefs.stt_preset, len(STT_PRESETS) - 1)]
-        quality = QUALITY_PRESETS[min(prefs.quality_preset, len(QUALITY_PRESETS) - 1)]
+        from dictate.presets import QUALITY_PRESETS
+        stt, speech_label = _speech_setup(prefs)
+        quality = QUALITY_PRESETS[max(0, min(prefs.quality_preset, len(QUALITY_PRESETS) - 1))]
 
         # Collect models that need downloading: (label, description, hf_repo)
         needed: list[tuple[str, str, str]] = []
@@ -875,7 +888,7 @@ def _first_time_download(tty, prefs) -> None:
         if stt.engine != STTEngine.ANE and not is_model_cached(stt.model):
             needed.append((
                 "Speech recognition",
-                "Turns speech into text on your Mac",
+                f"{speech_label} turns speech into text on your Mac",
                 stt.model,
             ))
 
@@ -886,7 +899,7 @@ def _first_time_download(tty, prefs) -> None:
                 and not is_model_cached(quality.llm_model.hf_repo)):
             needed.append((
                 "Text cleanup",
-                "Adds punctuation and fixes grammar on your Mac",
+                f"{quality.label} adds punctuation and fixes grammar on your Mac",
                 quality.llm_model.hf_repo,
             ))
 
@@ -936,7 +949,7 @@ def _first_time_download(tty, prefs) -> None:
                 bar_done = "█" * BAR_WIDTH
                 tty.write(f"\r  {G}{bar_done}{R} {G}done{R}\n\n")
             except Exception:
-                tty.write(f"\n  {label} download failed. Check your connection and reopen Dictate.\n\n")
+                tty.write(f"\n  {label} download failed. Check your connection and free disk space. Dictate will try again at startup.\n\n")
             tty.flush()
     except Exception:
         tty.write("  Couldn't check model downloads. Run dictate doctor for details.\n\n")
@@ -1094,11 +1107,20 @@ def main() -> int:
         return _run_update(check_only=check_only, from_github=from_github)
     
     foreground = bool(getattr(sys, "frozen", False)) or "--foreground" in sys.argv or "-f" in sys.argv
+    # Guard setup too. A second launch must not start another model download.
+    if not foreground:
+        setup_fd = _acquire_singleton_lock()
+        if setup_fd is None:
+            print("Dictate is already running. Click the waveform in the menu bar.", file=sys.stderr)
+            return 1
     try:
         with open("/dev/tty", "w") as tty:
             _show_launch(tty, foreground)
     except OSError:
         pass  # Detached and login launches have no terminal.
+    finally:
+        if not foreground:
+            os.close(setup_fd)  # The detached app takes its own lifetime lock.
 
     # Daemonize if not already in foreground mode
     if not foreground:

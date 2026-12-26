@@ -138,7 +138,7 @@ class TestTempWavContext:
         import numpy as np
 
         audio = np.zeros(1600, dtype=np.int16)
-        with patch("dictate.transcribe.wav_write", side_effect=OSError("No space")):
+        with patch("scipy.io.wavfile.write", side_effect=OSError("No space")):
             with pytest.raises(RuntimeError, match="disk full"):
                 with _temp_wav_context(audio, 16000) as path:
                     pass

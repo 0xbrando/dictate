@@ -20,8 +20,6 @@ from typing import TYPE_CHECKING
 # Suppress huggingface/tqdm progress bars (must be set before imports)
 os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
 
-from scipy.io.wavfile import write as wav_write
-
 if TYPE_CHECKING:
     from numpy.typing import NDArray
     import numpy as np
@@ -56,6 +54,8 @@ def _private_tmp_dir() -> str:
 @contextlib.contextmanager
 def _temp_wav_context(audio: "NDArray[np.int16]", sample_rate: int):
     """Context manager for creating and cleaning up temporary WAV files."""
+    from scipy.io.wavfile import write as wav_write
+
     fd, path = tempfile.mkstemp(suffix=".wav", prefix="dictate_", dir=_private_tmp_dir())
     os.close(fd)
     try:
@@ -283,6 +283,7 @@ class Qwen3ASRTranscriber:
 
         with _temp_wav_context(audio, sample_rate) as path:
             kwargs: dict = {}
+            language = language if language is not None else self._config.language
             if language:
                 # Map ISO codes to full names for Qwen3-ASR
                 lang_map = {
@@ -875,34 +876,35 @@ SMART_ROUTING_THRESHOLD = 15  # words — short messages use fast local model
 DEDUP_WINDOW_SECONDS = 15.0
 
 
+def resolve_speech_config(config: "WhisperConfig") -> "WhisperConfig":
+    """Use the same fallback for setup, diagnostics and dictation."""
+    from dataclasses import replace
+    from dictate.config import PARAKEET_V3_MODEL, WHISPER_MODEL, STTEngine
+
+    if config.engine == STTEngine.ANE and not ANETranscriber.is_available():
+        return replace(config, engine=STTEngine.PARAKEET, model=PARAKEET_V3_MODEL)
+    if config.engine == STTEngine.QWEN3_ASR and not Qwen3ASRTranscriber.is_available():
+        return replace(config, engine=STTEngine.WHISPER, model=WHISPER_MODEL)
+    return config
+
+
 class TranscriptionPipeline:
     def __init__(
         self,
         whisper_config: "WhisperConfig",
         llm_config: "LLMConfig",
     ) -> None:
-        from dataclasses import replace
+        from dictate.config import LLMBackend, STTEngine
 
-        from dictate.config import PARAKEET_V3_MODEL, WHISPER_MODEL, LLMBackend, STTEngine
-
+        speech = resolve_speech_config(whisper_config)
+        if speech.engine != whisper_config.engine:
+            logger.warning("%s unavailable, using %s", whisper_config.engine.value, speech.engine.value)
+        whisper_config = speech
+        self._whisper: WhisperTranscriber | ParakeetTranscriber | ANETranscriber | Qwen3ASRTranscriber
         if whisper_config.engine == STTEngine.QWEN3_ASR:
-            if Qwen3ASRTranscriber.is_available():
-                self._whisper: WhisperTranscriber | ParakeetTranscriber | ANETranscriber | Qwen3ASRTranscriber = (
-                    Qwen3ASRTranscriber(whisper_config)
-                )
-            else:
-                logger.warning("mlx-audio not installed, falling back to multilingual Whisper")
-                self._whisper = WhisperTranscriber(replace(
-                    whisper_config, engine=STTEngine.WHISPER, model=WHISPER_MODEL,
-                ))
+            self._whisper = Qwen3ASRTranscriber(whisper_config)
         elif whisper_config.engine == STTEngine.ANE:
-            if ANETranscriber.is_available():
-                self._whisper = ANETranscriber(whisper_config)
-            else:
-                logger.warning("ANE binary not found, falling back to Parakeet MLX")
-                self._whisper = ParakeetTranscriber(replace(
-                    whisper_config, engine=STTEngine.PARAKEET, model=PARAKEET_V3_MODEL,
-                ))
+            self._whisper = ANETranscriber(whisper_config)
         elif whisper_config.engine == STTEngine.PARAKEET:
             self._whisper = ParakeetTranscriber(whisper_config)
         else:

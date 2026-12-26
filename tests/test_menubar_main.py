@@ -434,3 +434,39 @@ def test_failed_download_never_announces_success():
         _first_time_download(tty, Preferences(stt_preset=2, quality_preset=2))
     assert tty.getvalue().count("download failed") == 2
     assert "All set" not in tty.getvalue()
+
+
+def test_second_launch_skips_download_and_daemon(capsys):
+    with (
+        patch.object(sys, "argv", ["dictate"]),
+        patch("dictate.menubar_main._acquire_singleton_lock", return_value=None),
+        patch("dictate.menubar_main._show_launch") as launch,
+        patch("dictate.menubar_main._daemonize") as spawn,
+    ):
+        assert main() == 1
+    launch.assert_not_called()
+    spawn.assert_not_called()
+    assert "waveform" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("preset,helper,expected", [
+    (0, "ANETranscriber", "mlx-community/parakeet-tdt-0.6b-v3"),
+    (1, "Qwen3ASRTranscriber", "mlx-community/whisper-large-v3-turbo"),
+])
+def test_setup_downloads_only_actual_fallback(preset, helper, expected):
+    from io import StringIO
+    from dictate.menubar_main import _first_time_download, _speech_status
+    from dictate.presets import Preferences
+
+    prefs = Preferences(stt_preset=preset, writing_style="raw")
+    tty = StringIO()
+    with (
+        patch(f"dictate.transcribe.{helper}.is_available", return_value=False),
+        patch("dictate.config.is_model_cached", return_value=False),
+        patch("dictate.model_download.download_model") as download,
+    ):
+        _first_time_download(tty, prefs)
+        assert _speech_status(prefs).split(" · ")[0] in tty.getvalue()
+    assert download.call_count == 1
+    assert download.call_args.args[0] == expected
+    assert prefs.stt_preset == preset

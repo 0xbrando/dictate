@@ -104,3 +104,14 @@ def test_download_progress_supports_huggingface_xet_protocol():
     with patch('dictate.config.is_model_cached', return_value=False), patch('dictate.model_download.snapshot_download', side_effect=hf_snapshot):
         download_model('mlx-community/test-model', progress_callback=progress.append)
     assert progress[-1] == 100.0
+
+
+@pytest.mark.parametrize("override,expected", [(None, "Japanese"), ("es", "Spanish")])
+def test_qwen_uses_input_language_from_menu_unless_overridden(override, expected):
+    from dictate.transcribe import Qwen3ASRTranscriber
+
+    engine = Qwen3ASRTranscriber(WhisperConfig(language="ja"))
+    engine._model = MagicMock()
+    engine._model.generate.return_value = SimpleNamespace(text="test")
+    engine.transcribe(np.zeros(16000, dtype=np.int16), 16000, language=override)
+    assert engine._model.generate.call_args.kwargs["language"] == expected
