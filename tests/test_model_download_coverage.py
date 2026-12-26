@@ -111,11 +111,16 @@ class TestDownloadModelProgressTqdm:
 
         def simulate_download(**kwargs):
             tqdm_cls = kwargs.get("tqdm_class")
-            # Simulate HuggingFace's tqdm usage pattern
-            bar = tqdm_cls(total=1000)
-            bar.update(500)
-            bar.update(500)
-            bar.close()
+            # What huggingface_hub 2.8 does: small files finish before the model itself starts
+            files = tqdm_cls(total=11)
+            data = tqdm_cls(total=0, unit="B")
+            data.total += 605
+            data.update(605)
+            files.update(10)
+            data.total += 1_000_000_000
+            data.update(250_000_000)
+            data.update(250_000_000)
+            files.update(1)
 
         mock_snapshot.side_effect = simulate_download
 
@@ -125,9 +130,7 @@ class TestDownloadModelProgressTqdm:
                 progress_callback=callback,
             )
 
-        # Should have received some progress + 100% completion
-        assert len(progress_values) > 0
-        assert progress_values[-1] == 100.0
+        assert [round(value) for value in progress_values] == [25, 50, 100]
 
     @patch("dictate.model_download.snapshot_download")
     def test_download_with_unknown_model_size(self, mock_snapshot):

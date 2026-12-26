@@ -129,11 +129,13 @@ def download_model(
 
             def __init__(inner_self, *args, **kwargs):
                 kwargs["disable"] = True
+                inner_self.counts_bytes = kwargs.get("unit") == "B"  # another bar counts files
                 super().__init__(*args, **kwargs)
 
             def update(inner_self, n: int = 1):
                 inner_self.n += n
-                if inner_self.total and progress_callback:
+                # The total grows as files start. Small settings files finish first, which would read as 99%.
+                if progress_callback and inner_self.counts_bytes and (inner_self.total or 0) > 100_000_000:
                     # Closing one file is not completion of the whole model.
                     percent = min(99.0, 100.0 * inner_self.n / inner_self.total)
                     if percent > tracker._last_reported_percent:

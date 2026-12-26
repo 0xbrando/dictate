@@ -76,6 +76,11 @@ def _temp_wav_context(audio: "NDArray[np.int16]", sample_rate: int):
             logger.warning("Failed to remove temp file %s: %s", path, e)
 
 
+def _samples(audio: "NDArray[np.int16]") -> "NDArray[np.float32]":
+    """Speech as 16 kHz floats. Given a file instead, these libraries need FFmpeg, which Dictate doesn't install."""
+    return audio.flatten().astype("float32") / 32768.0
+
+
 class WhisperTranscriber:
     def __init__(self, config: "WhisperConfig") -> None:
         self._config = config
@@ -107,14 +112,13 @@ class WhisperTranscriber:
 
         silent_audio = np.zeros(16000, dtype=np.int16)
 
-        with _temp_wav_context(silent_audio, 16000) as wav_path:
-            mlx_whisper.transcribe(
-                wav_path,
-                path_or_hf_repo=self._model,
-                language=self._config.language,
-            )
-            self._model_loaded = True
-            print("✓")
+        mlx_whisper.transcribe(
+            _samples(silent_audio),
+            path_or_hf_repo=self._model,
+            language=self._config.language,
+        )
+        self._model_loaded = True
+        print("✓")
 
     def transcribe(
         self,
@@ -122,23 +126,22 @@ class WhisperTranscriber:
         sample_rate: int,
         language: str | None = None,
     ) -> str:
-        with _temp_wav_context(audio, sample_rate) as wav_path:
-            import mlx_whisper
+        import mlx_whisper
 
-            if not self._model_loaded:
-                logger.info("Lazy-loading Whisper model: %s", self._model)
-                # Flag set after first successful transcribe() call below
+        if not self._model_loaded:
+            logger.info("Lazy-loading Whisper model: %s", self._model)
+            # Flag set after first successful transcribe() call below
 
-            transcribe_language = language if language is not None else self._config.language
+        transcribe_language = language if language is not None else self._config.language
 
-            result = mlx_whisper.transcribe(
-                wav_path,
-                path_or_hf_repo=self._model,
-                language=transcribe_language,
-            )
-            self._model_loaded = True
-            text = result.get("text", "")
-            return str(text) if isinstance(text, str) else ""
+        result = mlx_whisper.transcribe(
+            _samples(audio),
+            path_or_hf_repo=self._model,
+            language=transcribe_language,
+        )
+        self._model_loaded = True
+        text = result.get("text", "")
+        return str(text) if isinstance(text, str) else ""
 
 
 def _dedup_transcription(text: str) -> str:
@@ -202,7 +205,11 @@ class ParakeetTranscriber:
 
         model_name = self._config.model
         print(f"   Parakeet: {model_name}...", end=" ", flush=True)
-        self._model = from_pretrained(model_name)
+        import mlx.core as mx
+
+        model = from_pretrained(model_name)
+        mx.eval(model.parameters())  # MLX can't finish loading on another thread, and dictation runs on one
+        self._model = model
         print("✓")
 
     def transcribe(
@@ -214,11 +221,13 @@ class ParakeetTranscriber:
         if self._model is None:
             self.load_model()
 
-        with _temp_wav_context(audio, sample_rate) as path:
-            result = self._model.transcribe(path)
-            text = getattr(result, "text", "")
-            text = str(text).strip() if isinstance(text, str) else ""
-            return _dedup_transcription(text)
+        import mlx.core as mx
+        from parakeet_mlx.audio import get_logmel
+
+        mel = get_logmel(mx.array(_samples(audio)), self._model.preprocessor_config)
+        text = getattr(self._model.generate(mel)[0], "text", "")
+        text = str(text).strip() if isinstance(text, str) else ""
+        return _dedup_transcription(text)
 
 
 class Qwen3ASRTranscriber:
