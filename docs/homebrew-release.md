@@ -43,7 +43,7 @@ Confirm that the tap and PyPI both install the intended version before announcin
 
 The supported Homebrew install uses the formula. A cask still needs a signed, notarized app with a working speech helper.
 
-1. Build with `scripts/build-app.sh`. Install `create-dmg` first if you need a disk image. Otherwise the script creates a ZIP.
+1. Install managed Python with `uv python install 3.12`. Run `scripts/build-app.sh` with an empty `OUTPUT_DIR` (default `dist`). It builds the helper, embeds Python, checks the app and creates a local test DMG. For distribution, set `SIGN_IDENTITY` to a Developer ID Application identity and `NOTARY_PROFILE` to a configured notarytool Keychain profile before building.
 2. Test `open dist/Dictate.app` and check that the app finds the helper.
 3. After signing, notarization and clean-machine testing, attach the final DMG to the GitHub release.
 4. Compute its checksum with `shasum -a 256 dist/Dictate-vX.Y.Z-arm64.dmg`.
