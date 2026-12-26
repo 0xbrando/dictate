@@ -92,7 +92,10 @@ class DictateMenuBarApp(rumps.App):
         self._config = Config.from_env()
         self._apply_prefs()
 
-        self._work_queue: queue.Queue[NDArray[np.int16]] = queue.Queue()
+        self._welcome = None
+        self._welcome_id = 0
+        self._practice_id = 0
+        self._work_queue: queue.Queue[tuple[NDArray[np.int16], int]] = queue.Queue()
         self._ui_queue: queue.Queue[tuple[str, ...]] = queue.Queue()
         self._stop_event = threading.Event()
 
@@ -156,10 +159,22 @@ class DictateMenuBarApp(rumps.App):
                 self._build_menu()
             elif kind == "confirm_mic":
                 self._confirm_microphone()
+            elif kind == "welcome":
+                self._show_welcome()
+            elif kind == "practice":
+                if self._welcome is not None and int(msg[1]) == self._welcome_id:
+                    self._welcome.transcript = msg[2]
             elif kind == "recent":
                 self._recent.insert(0, str(msg[1]))
                 self._recent = self._recent[:MAX_RECENT_ITEMS]
                 self._build_menu()
+
+        if self._welcome is not None:
+            self._welcome.refresh()
+        if getattr(sys, "frozen", False) and not hasattr(self, "_listener"):
+            from dictate.output import _accessibility_trusted
+            if _accessibility_trusted():
+                self._start_keyboard_listener()
 
         # Detect audio device hot-plug/unplug
         now = time.time()
@@ -249,11 +264,24 @@ class DictateMenuBarApp(rumps.App):
         if sender.title.endswith(" · Click to retry") and not self._is_recording:
             self._reload_pipeline()
 
+    def _show_welcome(self) -> None:
+        from dictate.welcome import Welcome
+
+        if self._welcome is not None:
+            self._welcome.window.makeKeyAndOrderFront_(None)
+            return
+        self._welcome_id += 1
+        self._welcome = Welcome.alloc().init()
+        self._welcome.show(self)
+
     def _on_try_dictate(self, _sender: rumps.MenuItem) -> None:
         from dictate.output import _accessibility_trusted
 
         if self._paused:
             popups.warn("Dictation is paused", "Choose Resume Dictation in the waveform menu first.")
+            return
+        if getattr(sys, "frozen", False):
+            self._show_welcome()
             return
         if not _accessibility_trusted():
             if popups.confirm(
@@ -882,7 +910,7 @@ class DictateMenuBarApp(rumps.App):
             project_dir = str(Path(__file__).resolve().parent.parent)
             plist_data = {
                 "Label": "com.dictate.app",
-                "ProgramArguments": [python, "-m", "dictate"],
+                "ProgramArguments": [python] if getattr(sys, "frozen", False) else [python, "-m", "dictate"],
                 "WorkingDirectory": project_dir,
                 "RunAtLoad": True,
             }
@@ -1033,13 +1061,19 @@ class DictateMenuBarApp(rumps.App):
             try:
                 from AppKit import NSApplication
 
-                NSApplication.sharedApplication().setActivationPolicy_(2)  # NSApplicationActivationPolicyAccessory
+                NSApplication.sharedApplication().setActivationPolicy_(1 if getattr(sys, "frozen", False) else 2)
             except Exception:
                 logger.warning("Could not set activation policy to Accessory")
 
         init_thread = threading.Thread(target=self._init_pipeline, daemon=True)
         init_thread.start()
-        self._start_keyboard_listener()
+        if getattr(sys, "frozen", False):
+            from dictate.welcome import COMPLETED, mic_allowed
+            from dictate.output import _accessibility_trusted
+            if not COMPLETED.exists() or not mic_allowed() or not _accessibility_trusted():
+                self._post_ui("welcome")
+        else:
+            self._start_keyboard_listener()
         self._post_ui("confirm_mic")
         self.run()
 
@@ -1140,6 +1174,13 @@ class DictateMenuBarApp(rumps.App):
             return
         if self._audio.is_recording:
             return
+        # Pin the destination at key-down. Closing setup must never turn a
+        # pending practice recording into a paste in another application.
+        self._practice_id = self._welcome_id if self._welcome is not None else 0
+        if self._practice_id:
+            from dictate.welcome import mic_allowed
+            if not mic_allowed():
+                return
         # Start the input stream FIRST — the tone is cosmetic, recording is essential.
         # Opening OutputStream before InputStream can poison PortAudio state on some
         # macOS audio configurations (PortAudio -9986), making the mic unusable.
@@ -1196,28 +1237,31 @@ class DictateMenuBarApp(rumps.App):
     # ── Audio + worker ─────────────────────────────────────────────
 
     def _on_chunk_ready(self, audio: NDArray[np.int16]) -> None:
-        self._work_queue.put(audio)
+        self._work_queue.put((audio, self._practice_id))
 
     def _worker_loop(self) -> None:
         while not self._stop_event.is_set():
             try:
-                audio = self._work_queue.get(timeout=0.5)
+                audio, practice_id = self._work_queue.get(timeout=0.5)
             except queue.Empty:
                 continue
             if self._stop_event.is_set():
                 break
             if audio.size == 0:
                 continue
-            self._process_chunk(audio)
+            self._process_chunk(audio, practice_id)
 
-    def _process_chunk(self, audio: NDArray[np.int16]) -> None:
+    def _process_chunk(self, audio: NDArray[np.int16], practice_id: int = 0) -> None:
         with self._pipeline_lock:
             pipeline = self._pipeline
         if pipeline is None:
             return
         try:
             text = pipeline.process(audio)
-            if text:
+            if practice_id:
+                if text:
+                    self._post_ui("practice", str(practice_id), text)
+            elif text:
                 output_succeeded = self._emit_output(text)
                 # Record usage stats
                 self._record_stats(text, audio)

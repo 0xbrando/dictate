@@ -1,65 +1,53 @@
 #!/bin/bash
-# Build Dictate.app and optionally package as DMG
+# Build on Apple Silicon with uv's managed CPython, Xcode and the macOS SDK.
 set -euo pipefail
-
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$REPO_ROOT"
-
-PYTHON="${PYTHON:-python3}"
-VERSION=$("$PYTHON" -c "from dictate import __version__; print(__version__)")
-APP_NAME="Dictate"
-DMG_NAME="${APP_NAME}-v${VERSION}-arm64.dmg"
-
-echo "🔨 Building ${APP_NAME} v${VERSION}..."
-echo
-
-# Clean previous builds
-rm -rf build dist
-
-# Build standalone .app bundle from a temp directory so py2app doesn't inherit
-# package metadata from pyproject.toml.
-BUILD_ROOT="$(mktemp -d)"
-trap 'rm -rf "$BUILD_ROOT"' EXIT
-(cd "$BUILD_ROOT" && "$PYTHON" "$REPO_ROOT/setup_app.py" py2app --dist-dir "$REPO_ROOT/dist" --bdist-base "$BUILD_ROOT/build")
-
-# Bundle the Swift ANE helper into Contents/MacOS so the app is self-contained.
-SWIFT_HELPER="$REPO_ROOT/swift-stt/.build/release/dictate-stt"
-if [[ ! -x "$SWIFT_HELPER" ]]; then
-    echo "🔨 Building Swift ANE helper..."
-    (cd "$REPO_ROOT/swift-stt" && swift build -c release)
+cd "$(dirname "$0")/.."
+python="$(uv python find --managed-python 3.12)"
+version=$("$python" -c 'from dictate import __version__; print(__version__)')
+out="${OUTPUT_DIR:-$PWD/dist}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+dmg="$out/Dictate-v$version-arm64.dmg"
+if [[ -e "$out/Dictate.app" || -e "$dmg" ]]; then
+    echo "Choose an empty OUTPUT_DIR to keep previous builds intact." >&2
+    exit 1
 fi
-cp "$SWIFT_HELPER" "dist/${APP_NAME}.app/Contents/MacOS/dictate-stt"
-
-# Ad-hoc code sign (free, allows right-click → Open)
-echo
-echo "🔏 Signing (ad-hoc)..."
-codesign --deep --force --sign - "dist/${APP_NAME}.app"
-
-echo "✅ Built: dist/${APP_NAME}.app"
-echo
-
-# Create DMG if create-dmg is available
-if command -v create-dmg &>/dev/null; then
-    echo "📦 Creating DMG..."
-    create-dmg \
-        --volname "${APP_NAME}" \
-        --window-pos 200 120 \
-        --window-size 600 400 \
-        --icon-size 100 \
-        --icon "${APP_NAME}.app" 175 190 \
-        --app-drop-link 425 190 \
-        --hide-extension "${APP_NAME}.app" \
-        "dist/${DMG_NAME}" \
-        "dist/${APP_NAME}.app"
-    echo "✅ Built: dist/${DMG_NAME}"
-else
-    # Fallback to zip
-    echo "📦 Creating ZIP (install create-dmg for DMG output)..."
-    (cd dist && zip -r "${APP_NAME}-v${VERSION}-arm64.zip" "${APP_NAME}.app")
-    echo "✅ Built: dist/${APP_NAME}-v${VERSION}-arm64.zip"
-    echo "💡 For DMG: brew install create-dmg"
+work=$(mktemp -d "$out/.build.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+if [[ -z "${SWIFT_HELPER:-}" ]]; then
+    swift build -c release --package-path swift-stt
+    SWIFT_HELPER="$(swift build -c release --package-path swift-stt --show-bin-path)/dictate-stt"
 fi
-
-echo
-echo "Done! Test your build:"
-echo "  open dist/${APP_NAME}.app"
+export SWIFT_HELPER
+mkdir -p "$work/volume" "$work/Dictate.iconset"
+app="$work/volume/Dictate.app"
+"$python" setup_app.py "$app"
+swift scripts/mac/icon.swift "$work/Dictate.iconset"
+iconutil -c icns "$work/Dictate.iconset" -o "$app/Contents/Resources/Dictate.icns"
+identity="${SIGN_IDENTITY:--}"
+flags=(--force --sign "$identity")
+if [[ "$identity" != "-" ]]; then flags+=(--options runtime --timestamp); fi
+while IFS= read -r -d '' binary; do
+    codesign "${flags[@]}" "$binary"
+done < <(find "$app/Contents" -type f \( -name '*.so' -o -name '*.dylib' -o -name dictate-stt \) -print0)
+if [[ "$identity" != "-" ]]; then flags+=(--entitlements scripts/mac/audio.plist); fi
+codesign "${flags[@]}" "$app"
+codesign --verify --deep --strict "$app"
+"$app/Contents/MacOS/Dictate" --check-app
+ln -s /Applications "$work/volume/Applications"
+hdiutil create -quiet -format UDZO -volname Dictate -srcfolder "$work/volume" "$work/Dictate.dmg"
+if [[ "$identity" != "-" ]]; then
+    codesign --timestamp --sign "$identity" "$work/Dictate.dmg"
+    if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+        xcrun notarytool submit "$work/Dictate.dmg" --keychain-profile "$NOTARY_PROFILE" --wait
+        xcrun stapler staple "$work/Dictate.dmg"
+        xcrun stapler validate "$work/Dictate.dmg"
+    fi
+fi
+hdiutil verify -quiet "$work/Dictate.dmg"
+mv "$app" "$out/Dictate.app"
+mv "$work/Dictate.dmg" "$dmg"
+if [[ "$identity" == "-" || -z "${NOTARY_PROFILE:-}" ]]; then
+    echo "Local test build only. Not notarized." >&2
+fi
+echo "$dmg"
