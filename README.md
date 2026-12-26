@@ -1,12 +1,12 @@
 # Dictate · Local voice dictation for Mac
 
-Hold <kbd>Left Control</kbd>, say what you want to write, then let go. Dictate pastes the text wherever you're typing on your Mac.
+Click where you’d normally type. Hold <kbd>Left Control</kbd>, speak, then let go. Dictate pastes your words right there.
+
+**With the built-in models, your audio and transcript stay on your Mac during processing.** You don’t need an account or an API key. If you use Apple’s Universal Clipboard, [nearby devices can paste the result too](#use-two-macs).
+
+[Install](#install) · [RAM and storage](#how-much-ram-do-i-need) · [First dictation](#your-first-dictation) · [Sounds](#choose-your-sounds) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Full guide](docs/guide.md)
 
 ![A black desk microphone beside a laptop in blue and purple light](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/desk-mic.jpg)
-
-Dictate runs on Apple Silicon. It downloads the models you choose and runs them on your Mac. You don't need an account or an API key.
-
-[Install](#install) · [Use two Macs](#use-two-macs) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Command reference](docs/guide.md)
 
 ## How fast is it?
 
@@ -22,9 +22,23 @@ Dictate processed this **4.24-second** recording on an M5 Max.
 
 Ten runs per setting with models already loaded. I used one synthetic English clip and the Parakeet v3 speech helper. These times exclude recording, loading models and pasting. [See the method and individual timings](docs/speed.md).
 
+## How much RAM do I need?
+
+On an **8 GB Mac**, I’d start with **Fast**. If you usually have a lot of apps open, turn off **LLM Cleanup** under **Advanced...** to use speech recognition alone. With **16 GB or more**, I’d start with **Balanced**.
+
+I measured peak memory on an M5 Max using the same short sentence.
+
+| Parakeet v3 on MLX | Peak memory |
+| --- | ---: |
+| Speech recognition alone | 2.6 GB |
+| With Fast cleanup | 4.1 GB |
+| With Balanced cleanup | 4.3 GB |
+
+These are [measurements from one Mac](docs/speed.md#memory). I haven’t tested the minimum RAM needed. macOS and your other apps need memory too. The speed test above used the Neural Engine helper.
+
 ## Fast or Balanced?
 
-**Quality** chooses the model that edits your words. **Fast** uses the least memory. **Balanced** takes a little longer and is a good starting point for everyday punctuation and grammar. **Quality (4B)** uses the largest built-in model for more involved rewrites.
+Open **Quality** to pick the model that edits your words. **Fast** uses the least memory of the built-in editors. **Balanced** uses a slightly larger model for everyday punctuation and grammar. Try **Quality (4B)** for more involved rewrites.
 
 **Writing Style** decides what comes out. Say “pick up the mic call Sam and send the notes” and the same model can give you either version.
 
@@ -36,7 +50,7 @@ Choose **Professional** for a more formal rewrite, or **Raw** to skip editing en
 
 ## Install
 
-You'll need an M-series Mac and several GB of space for the models. Pick one install method.
+You’ll need an Apple Silicon Mac (M1 or newer). Leave about 10 GB of disk space free for setup and model downloads. Choose one install method.
 
 ### Python
 
@@ -65,22 +79,33 @@ Both methods install published releases. For the code in this checkout, [install
 
 ## Your first dictation
 
-![Dictate terminal showing the Left Control shortcut and hands-free recording](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/terminal.png)
+Look for the little waveform at the top of your screen. Click it to see whether Dictate is ready.
 
-**Trying the source version?** Click the waveform and choose **Try Dictate…**. It checks whether Dictate can paste and offers to open TextEdit for a practice sentence. If you're using a published version without that menu item, follow the steps below.
+![Dictate launch instructions beside the open waveform menu showing Ready, Writing Style, Quality and Try Dictate](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/first-run.png)
 
-<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/menubar-icon.png" width="187" alt="Three Mac menu bar icons. Dictate is the waveform on the left.">
+If you see **Try Dictate…**, choose it. It checks whether Dictate can paste and offers to open TextEdit so you can try a sentence. Older releases may skip this step.
+
+### Give Dictate permission
 
 1. Open **System Settings**, then **Privacy & Security**.
 2. Allow **Microphone** for the app you launched Dictate from, usually Terminal.
 3. Allow **Accessibility** for the same app so Dictate can hear the shortcut and paste.
 4. Quit and reopen Dictate after changing permissions.
-5. Click the waveform in the menu bar and wait for **Ready**. The first download can take a few minutes.
-6. Click in a blank note.
-7. Hold <kbd>Left Control</kbd> while you speak.
-8. Release the key to paste.
+
+### Try a sentence
+
+1. Click the waveform in the menu bar and wait for **Ready**. The first download can take a few minutes.
+2. Click in a blank note.
+3. Hold <kbd>Left Control</kbd> and say “Can we move the meeting to Friday?”
+4. Let go. The sentence should appear in your note.
 
 For a longer note, press <kbd>Space</kbd> while holding <kbd>Left Control</kbd>. You can let go of both keys. Tap <kbd>Left Control</kbd> again to finish.
+
+## Choose your sounds
+
+You can hear when Dictate starts and stops recording without looking up at the menu bar. Click the waveform, open **Advanced...**, then choose **Sounds**.
+
+**Soft Pop** is the default. If you barely want to notice it, try **Subtle Click**. For something more distinct, try **Marimba**. You can also choose **Chime**, **Warm Harmonic** or **Simple Beep**. Select a sound to hear the start tone. Choose **None** for silence.
 
 ## Use two Macs
 
@@ -107,7 +132,7 @@ If you miss the window, select the line in **Recent** on the first Mac. That pas
 | Paste an earlier dictation | **Recent**, which holds up to 10 entries |
 | Start Dictate when you sign in | **Advanced...** then **Launch at Login** |
 
-If Dictate mishears you, check **Input Device** and **Input Language** first. [The guide](docs/guide.md) covers speech engines, writing styles, model sizes and local servers.
+If Dictate mishears you, check **Input Device** first. You’ll find **Input Language** under **Advanced...**. [The guide](docs/guide.md) covers speech engines, writing styles, model sizes and local servers.
 
 ## Privacy
 
