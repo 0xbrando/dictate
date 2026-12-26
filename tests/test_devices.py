@@ -273,31 +273,38 @@ class TestSavedMicrophone:
         with _plug_in("Zoom", "Built-in", "Studio Mic"):
             assert self._reopen().device_id == 2
 
+    def test_forgets_the_old_number_when_no_microphone_is_connected(self):
+        with _plug_in("Built-in", "Studio Mic"):
+            self._choose(1)
+        with _plug_in():
+            prefs = self._reopen()
+        assert (prefs.device_id, prefs.device_name) == (None, "Studio Mic")
+
     def test_choosing_the_default_forgets_the_microphone(self):
         with _plug_in("Built-in", "Studio Mic"):
             self._choose(1)
             self._choose(None)
             assert self._reopen().device_name is None
 
-    def test_learns_the_name_for_a_choice_saved_before_2_5_6(self):
+    def test_a_number_saved_before_2_5_6_is_never_given_a_name_silently(self):
+        """It may already belong to another device, so only the user can confirm it."""
         import json
 
         from dictate import presets
+        from dictate.menubar_main import _list_devices, _show_status
 
         presets.PREFS_FILE.write_text(json.dumps({"device_id": 1, "_prefs_version": 8}))
-        with _plug_in("Built-in", "Studio Mic"):
-            assert self._reopen().device_id == 1
-        with _plug_in("Studio Mic", "Built-in"):
-            assert self._reopen().device_id == 0
+        with _plug_in("Built-in", "Webcam"):
+            _list_devices()
+            _show_status()
+            prefs = self._reopen()
+            prefs.save()  # changing any other setting must not confirm it either
+            prefs = self._reopen()
+        assert (prefs.device_id, prefs.device_name) == (1, None)
 
-    def test_keeps_other_settings_when_the_name_cannot_be_saved(self):
-        import json
-
-        from dictate import presets
-
-        presets.PREFS_FILE.write_text(json.dumps({"device_id": 1, "writing_style": "raw", "_prefs_version": 8}))
+    def test_saving_does_not_crash_when_the_folder_is_locked(self):
         with _plug_in("Built-in", "Studio Mic"), patch("dictate.presets.os.chmod", side_effect=PermissionError):
-            assert self._reopen().writing_style == "raw"
+            self._choose(1)
 
     def test_keeps_the_choice_when_the_list_cannot_be_read(self):
         with _plug_in("Built-in", "Studio Mic"):

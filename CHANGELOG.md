@@ -26,7 +26,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Dictate remembers your microphone by name. It used to save a position in a list, so
   unplugging another device could make it record from the wrong one. If your microphone is
   missing when Dictate starts, it uses the macOS default and says so under **Input Device**.
-  If you chose a microphone before this version, check **Input Device** once after updating.
+  If you chose a microphone before this version, Dictate asks once whether it's the right one.
 - `dictate doctor` checks whether pasting is allowed.
 - `dictate update` no longer installs unreleased code from GitHub when an update fails, and
   Homebrew and uv copies are told the right command. `dictate update --github` still works.
