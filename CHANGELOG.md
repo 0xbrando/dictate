@@ -5,6 +5,14 @@ All notable changes to Dictate are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- **Try Dictate…** checks paste access and opens TextEdit on request. The shorter terminal guide shows your shortcut and no longer announces success after a failed model download.
+
+- Text cleanup now accepts only servers on this Mac. Dictate ignores `DICTATE_ALLOW_REMOTE_API` and skips cleanup for blocked addresses or model names containing `cloud`. Universal Clipboard still works through macOS.
+- Debug logs no longer show transcript previews or cleanup results. Adding or removing a dictionary entry no longer logs the word.
+- An empty cleanup result now shows **Ready (cleanup skipped)** and keeps the original words.
+
 ## [2.5.6] - 2026-12-25
 
 ### Added

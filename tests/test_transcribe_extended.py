@@ -538,6 +538,16 @@ class TestAPITextCleaner:
                          api_url="http://localhost:8005/v1/chat/completions",
                          max_tokens=300, temperature=0.0)
 
+    @pytest.mark.parametrize("url, model", [("", "default"), ("https://example.com", "default"),
+                                            ("http://localhost:11434", "test:cloud")])
+    def test_blocked_cleanup_keeps_words(self, config, url, model):
+        config.api_url, config.api_model = url, model
+        with patch("dictate.config.is_model_cached", return_value=True):
+            assert TranscriptionPipeline._create_fast_cleaner(config) is None
+        with patch("dictate.transcribe.api_urlopen") as send:
+            assert APITextCleaner(config).cleanup("private") == "private"
+            send.assert_not_called()
+
     def test_init(self, config):
         c = APITextCleaner(config)
         assert c._last_cleanup_failed is False
@@ -776,7 +786,8 @@ class TestTranscriptionPipeline:
         pipe._whisper.transcribe.return_value = ""
         assert pipe.process(np.zeros(16000, dtype=np.int16)) is None
 
-    def test_process_with_cleanup(self, whisper_config, llm_config):
+    def test_process_with_cleanup(self, whisper_config, llm_config, caplog):
+        caplog.set_level("DEBUG", logger="dictate.transcribe")
         pipe = TranscriptionPipeline(whisper_config, llm_config)
         pipe._whisper = MagicMock()
         pipe._whisper.transcribe.return_value = "hello world this is a longer test sentence"
@@ -787,6 +798,7 @@ class TestTranscriptionPipeline:
 
         result = pipe.process(np.zeros(16000, dtype=np.int16))
         assert result == "Hello world. This is a longer test sentence."
+        assert "hello world" not in caplog.text.lower()
         pipe._cleaner.cleanup.assert_called_once()
 
     def test_process_clean_text_skips_llm(self, whisper_config, llm_config):
@@ -837,6 +849,7 @@ class TestTranscriptionPipeline:
 
         # Empty cleanup falls back to raw transcription
         assert pipe.process(np.zeros(16000, dtype=np.int16)) == "some words that need cleanup here"
+        assert pipe.last_cleanup_failed
 
     def test_process_surfaces_cleanup_failure(self, whisper_config, llm_config):
         pipe = TranscriptionPipeline(whisper_config, llm_config)

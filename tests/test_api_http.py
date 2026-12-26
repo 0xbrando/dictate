@@ -10,11 +10,12 @@ import pytest
 from dictate.api_http import api_urlopen
 
 
-def test_remote_url_rejected_before_network(monkeypatch):
-    monkeypatch.delenv('DICTATE_ALLOW_REMOTE_API', raising=False)
+@pytest.mark.parametrize("host", ["example.com", "0.0.0.0", "192.168.1.1", "user@localhost", "localhost.example.com"])
+def test_remote_url_rejected_before_network(monkeypatch, host):
+    monkeypatch.setenv("DICTATE_ALLOW_REMOTE_API", "1")
     with patch('dictate.api_http.urllib.request.build_opener') as opener:
         with pytest.raises(URLError, match='Remote text API'):
-            api_urlopen(Request('https://example.com/v1/chat/completions', data=b'private'), 1)
+            api_urlopen(Request(f'https://{host}/v1/chat/completions', data=b'private'), 1)
         opener.assert_not_called()
 
 
