@@ -4,7 +4,7 @@ Click where you’d normally type. Hold <kbd>Left Control</kbd>, speak, then let
 
 **With the built-in models, your audio and transcript stay on your Mac during processing.** You don’t need an account or an API key. If you use Apple’s Universal Clipboard, [nearby devices can paste the result too](#use-two-macs).
 
-[Install](#install) · [RAM and storage](#how-much-ram-do-i-need) · [First dictation](#your-first-dictation) · [Sounds](#choose-your-sounds) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Full guide](docs/guide.md)
+[Install](#install) · [RAM and storage](#how-much-ram-do-i-need) · [First dictation](#your-first-dictation) · [Languages](#speaking-more-than-one-language) · [Sounds](#choose-your-sounds) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Full guide](docs/guide.md)
 
 ![A black desk microphone beside a laptop in blue and purple light](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/desk-mic.jpg)
 
@@ -100,6 +100,12 @@ If you see **Try Dictate…**, choose it. It checks whether Dictate can paste an
 4. Let go. The sentence should appear in your note.
 
 For a longer note, press <kbd>Space</kbd> while holding <kbd>Left Control</kbd>. You can let go of both keys. Tap <kbd>Left Control</kbd> again to finish.
+
+## Speaking more than one language?
+
+Open **Advanced...** and choose **Input Language**. Leave it on **Auto-detect** if you switch languages. If you always speak English and use Whisper, choose **English**. On the [same short recording](docs/speed.md#input-language), Whisper took 121 ms with English selected and 212 ms with automatic detection. Parakeet already handles its supported languages automatically.
+
+**Output Language** controls what gets pasted. For example, to speak English and write in Spanish, choose **Clean Up** under **Writing Style**, turn on **LLM Cleanup** in **Advanced...** and set **Output Language** to **Spanish**. Switch back to **Same as input** when you’re done. Check names, numbers and times before sending a translation.
 
 ## Choose your sounds
 

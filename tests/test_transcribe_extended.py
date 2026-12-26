@@ -770,6 +770,21 @@ class TestTranscriptionPipeline:
         pipe._fast_cleaner = mock_fast
         assert pipe._pick_cleaner(5) is mock_fast
 
+    @pytest.mark.parametrize("before,after", [(None, "ja"), ("es", None)])
+    def test_short_clip_uses_live_settings(self, whisper_config, before, after):
+        config = LLMConfig(backend=LLMBackend.API, output_language=before)
+        with patch("dictate.config.is_model_cached", return_value=True):
+            pipe = TranscriptionPipeline(whisper_config, config)
+        fast = pipe._fast_cleaner
+        assert fast is not None
+        config.output_language = after
+        config.writing_style = "bullets"
+        config.dictionary = ["Dictate"]
+        assert pipe._pick_cleaner(3) is fast
+        assert fast._config.get_system_prompt() == config.get_system_prompt()
+        config.enabled = False
+        assert pipe._pick_cleaner(3).cleanup("hello") == "hello"
+
     def test_pick_cleaner_long_uses_main(self, whisper_config, llm_config):
         pipe = TranscriptionPipeline(whisper_config, llm_config)
         pipe._fast_cleaner = MagicMock()
