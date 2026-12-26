@@ -76,8 +76,8 @@ MIN_BAR_H = 5
 MAX_BAR_H = 30
 
 
-def _with_tile(item: rumps.MenuItem, symbol: str, color: str) -> rumps.MenuItem:
-    popups.add_tile(item._menuitem, symbol, color)
+def _with_icon(item: rumps.MenuItem, symbol: str) -> rumps.MenuItem:
+    popups.add_icon(item._menuitem, symbol)
     return item
 
 
@@ -208,35 +208,34 @@ class DictateMenuBarApp(rumps.App):
         pause_label = "Resume Dictation" if self._paused else "Pause Dictation"
 
         # Build Advanced submenu for power-user features
-        advanced_menu = _with_tile(rumps.MenuItem("Advanced..."), "gearshape.fill", "Gray")
-        advanced_menu.add(_with_tile(self._build_llm_toggle(), "wand.and.stars", "Purple"))
-        advanced_menu.add(_with_tile(self._build_login_toggle(), "power", "Green"))
+        advanced_menu = _with_icon(rumps.MenuItem("Advanced..."), "gearshape")
+        advanced_menu.add(_with_icon(self._build_llm_toggle(), "wand.and.stars"))
+        advanced_menu.add(_with_icon(self._build_login_toggle(), "power"))
         advanced_menu.add(None)
-        advanced_menu.add(_with_tile(self._build_stt_menu(), "waveform", "Red"))
-        advanced_menu.add(_with_tile(self._build_ptt_key_menu(), "keyboard.fill", "Gray"))
-        advanced_menu.add(_with_tile(self._build_sound_menu(), "speaker.wave.2.fill", "Pink"))
+        advanced_menu.add(_with_icon(self._build_stt_menu(), "waveform"))
+        advanced_menu.add(_with_icon(self._build_ptt_key_menu(), "keyboard"))
+        advanced_menu.add(_with_icon(self._build_sound_menu(), "speaker.wave.2"))
         advanced_menu.add(None)
-        advanced_menu.add(_with_tile(self._build_input_lang_menu(), "globe", "Blue"))
-        advanced_menu.add(_with_tile(self._build_output_lang_menu(), "character.bubble.fill", "Teal"))
+        advanced_menu.add(_with_icon(self._build_input_lang_menu(), "globe"))
+        advanced_menu.add(_with_icon(self._build_output_lang_menu(), "character.bubble"))
         advanced_menu.add(None)
-        advanced_menu.add(_with_tile(self._build_endpoint_menu(), "network", "Indigo"))
-        advanced_menu.add(_with_tile(self._build_dictionary_menu(), "character.book.closed.fill", "Orange"))
-        advanced_menu.add(_with_tile(self._build_manage_models_menu(), "internaldrive.fill", "Gray"))
-        pause_icon = ("play.fill", "Green") if self._paused else ("pause.fill", "Orange")
+        advanced_menu.add(_with_icon(self._build_endpoint_menu(), "network"))
+        advanced_menu.add(_with_icon(self._build_dictionary_menu(), "character.book.closed"))
+        advanced_menu.add(_with_icon(self._build_manage_models_menu(), "internaldrive"))
 
         self.menu = [
             self._status_item,
             None,
-            _with_tile(self._build_writing_style_menu(), "pencil", "Indigo"),
-            _with_tile(self._build_quality_menu(), "sparkles", "Purple"),
-            _with_tile(self._build_mic_menu(), "mic.fill", "Blue"),
+            _with_icon(self._build_writing_style_menu(), "pencil"),
+            _with_icon(self._build_quality_menu(), "sparkles"),
+            _with_icon(self._build_mic_menu(), "mic"),
             None,
-            _with_tile(self._build_recent_menu(), "clock.fill", "Teal"),
+            _with_icon(self._build_recent_menu(), "clock"),
             None,
             advanced_menu,
             None,
-            _with_tile(rumps.MenuItem(pause_label, callback=self._on_pause_toggle), *pause_icon),
-            _with_tile(rumps.MenuItem("Quit Dictate", callback=self._on_quit, key="q"), "xmark", "Gray"),
+            _with_icon(rumps.MenuItem(pause_label, callback=self._on_pause_toggle), "play" if self._paused else "pause"),
+            _with_icon(rumps.MenuItem("Quit Dictate", callback=self._on_quit, key="q"), "xmark"),
         ]
 
     def _build_mic_menu(self) -> rumps.MenuItem:
@@ -718,7 +717,7 @@ class DictateMenuBarApp(rumps.App):
         new_endpoint = popups.ask_text(
             "LLM Endpoint",
             "Enter the address of your model server.",
-            icon=("network", "Indigo"),
+            icon=("network", "Blue"),
             ok="Set",
             text=self._prefs.llm_endpoint,
             placeholder="localhost:11434",
@@ -883,7 +882,7 @@ class DictateMenuBarApp(rumps.App):
         new_word = popups.ask_text(
             "Add to Dictionary",
             "Dictate will spell it exactly the way you type it.",
-            icon=("character.book.closed.fill", "Orange"),
+            icon=("character.book.closed.fill", "Blue"),
             ok="Add",
             placeholder="Word or phrase",
         )

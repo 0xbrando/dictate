@@ -1,8 +1,6 @@
-"""Pop-ups and menu icons in the style of iOS: native dialogs with a coloured symbol tile."""
+"""Native pop-ups with a coloured symbol tile, and plain symbols for the menu."""
 
 from __future__ import annotations
-
-from functools import lru_cache
 
 import AppKit
 
@@ -18,8 +16,7 @@ def _white(glyph: AppKit.NSImage) -> AppKit.NSImage:
     return AppKit.NSImage.imageWithSize_flipped_drawingHandler_(glyph.size(), False, draw)
 
 
-@lru_cache(maxsize=None)
-def tile(symbol: str, color: str, size: int = 18) -> AppKit.NSImage:
+def tile(symbol: str, color: str, size: int) -> AppKit.NSImage:
     """Draw a white SF Symbol on a rounded square, like the icons in iOS Settings."""
     base = getattr(AppKit.NSColor, f"system{color}Color")()
     glyph = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None)
@@ -55,8 +52,18 @@ def _alert_icon(symbol: str, color: str) -> AppKit.NSImage:
     return AppKit.NSImage.imageWithSize_flipped_drawingHandler_((64, 64), False, draw)
 
 
-def add_tile(menu_item: AppKit.NSMenuItem, symbol: str, color: str) -> None:
-    menu_item.setImage_(tile(symbol, color))
+def add_icon(menu_item: AppKit.NSMenuItem, symbol: str) -> None:
+    """Give a menu row a plain symbol, centred so that the text in every row lines up."""
+    glyph = AppKit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(symbol, None)
+
+    def draw(_rect) -> bool:
+        w, h = glyph.size()
+        glyph.drawInRect_(AppKit.NSMakeRect((20 - w) / 2, (16 - h) / 2, w, h))
+        return True
+
+    image = AppKit.NSImage.imageWithSize_flipped_drawingHandler_((20, 16), False, draw)
+    image.setTemplate_(True)  # macOS picks the colour: light, dark or highlighted
+    menu_item.setImage_(image)
     if menu_item.respondsToSelector_("setPreferredImageVisibility:"):
         menu_item.setPreferredImageVisibility_(1)  # macOS 27 hides menu icons unless told they're wanted
 
