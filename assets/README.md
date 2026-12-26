@@ -2,9 +2,9 @@
 
 [Desk microphone](desk-mic.jpg) is a wide crop of [Erick Chévez’s photograph on Unsplash](https://unsplash.com/photos/a-microphone-sitting-next-to-a-laptop-computer-fx5kOmJ2wjU). The photo is available under the [Unsplash License](https://unsplash.com/license).
 
-[terminal.png](terminal.png) renders the launch output with cached models and the default key. Refresh it when the shortcuts or launch instructions change.
+[first-run.png](first-run.png) pairs the launch output from `_show_launch` with a capture of the native Dictate menu. The preview uses the default shortcut, cached models, the [idle waveform](../dictate/icons.py) and an empty Recent list. Refresh it when the menu or launch instructions change.
 
-[menubar-icon.png](menubar-icon.png) shows the waveform on the left of the Mac menu bar. The [README](../README.md) uses it to help people find Dictate. The app draws its own waveform in [icons.py](../dictate/icons.py).
+`terminal.png` and `menubar-icon.png` are older views of the same steps.
 
 `banner.png` is a terminal screenshot from 2.5.0. It shows a custom key, an old timing and a microphone name. Keep it out of current setup instructions.
 
