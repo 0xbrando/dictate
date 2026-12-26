@@ -115,3 +115,24 @@ def test_qwen_uses_input_language_from_menu_unless_overridden(override, expected
     engine._model.generate.return_value = SimpleNamespace(text="test")
     engine.transcribe(np.zeros(16000, dtype=np.int16), 16000, language=override)
     assert engine._model.generate.call_args.kwargs["language"] == expected
+
+
+def test_menu_warmup_uses_only_silence_and_local_cleanup():
+    pipe = TranscriptionPipeline(WhisperConfig(engine=STTEngine.WHISPER), LLMConfig(enabled=True))
+    pipe._whisper = MagicMock(spec=ANETranscriber)
+    pipe._cleaner = MagicMock(spec=TextCleaner)
+    pipe.warm_up()
+    samples, rate = pipe._whisper.transcribe.call_args.args
+    assert rate == len(samples) == 16000 and not samples.any()
+    pipe._cleaner.cleanup.assert_called_once_with("Ready.")
+    assert not pipe._last_output
+
+
+def test_warmup_skips_server_and_survives_speech_error():
+    pipe = TranscriptionPipeline(WhisperConfig(engine=STTEngine.WHISPER), LLMConfig(enabled=True))
+    pipe._whisper = MagicMock(spec=ANETranscriber)
+    pipe._whisper.transcribe.side_effect = RuntimeError("silence")
+    pipe._cleaner = MagicMock()
+    pipe.warm_up()
+    pipe._cleaner.cleanup.assert_not_called()
+    assert pipe.cleanup_available

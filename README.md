@@ -88,11 +88,11 @@ If you see **Try Dictate…**, choose it. It checks whether Dictate can paste an
 <details>
 <summary>Preview the standalone Mac app in development</summary>
 
-The Mac app checks permissions, lets you choose a cleanup model and walks you through a practice sentence. Pick a shortcut and a sound, or choose Silent. Hold the shortcut, say a sentence and release it to see your words and processing time. Choose **Compare models** and repeat the sentence to try another model. Practice stays out of Recent and the clipboard.
+The Mac app checks permissions, lets you choose a cleanup model and walks you through a practice sentence. Pick a shortcut and a sound, or choose Silent. Hold the shortcut, say a sentence and release it to see your words and processing time. Switch **Cleanup** and repeat the sentence to compare times. Your selection becomes the cleanup model for everyday dictation. Practice stays out of Recent and the clipboard.
 
 Choose **Skip for now** to start with your current settings. Dictate downloads any missing models. You can reopen the guide from **Try Dictate…** in the waveform menu. The standalone app isn’t available for download yet.
 
-<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Practice box with Left Control, a sound picker and Compare models">
+<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Practice box with cleanup model, shortcut and sound menus">
 
 </details>
 

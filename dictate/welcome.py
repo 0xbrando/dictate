@@ -103,7 +103,6 @@ class Welcome(A.NSObject):
         label("Text cleanup", 40, 148, 440, 16, 0.3)
         self.choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((36, 308), (448, 32)), False)
         self.choice.setAccessibilityLabel_("Text cleanup model")
-        self.populate_choices()
         content.addSubview_(self.choice)
         self.detail = label("", 40, 220, 440, 14, height=75)
         self.models = label("", 40, 291, 440, 14, 0.3, height=42)
@@ -116,35 +115,41 @@ class Welcome(A.NSObject):
         self.pages.append(list(content.subviews())[start:])
         start = len(content.subviews())
 
-        label("Hold to talk", 40, 139, 134, 15, 0.3)
-        self.key_choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 348), (306, 32)), False)
+        label("Cleanup", 40, 129, 134, 15, 0.3)
+        self.practice_model = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 358), (306, 32)), False)
+        self.practice_model.setAccessibilityLabel_("Practice cleanup model")
+        self.practice_model.setTarget_(self)
+        self.practice_model.setAction_("selectModel:")
+        content.addSubview_(self.practice_model)
+        self.populate_choices()
+        label("Hold to talk", 40, 162, 134, 15, 0.3)
+        self.key_choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 325), (306, 32)), False)
         self.key_choice.setAccessibilityLabel_("Push-to-talk key")
         for key_id, title in PTT_KEYS:
             self.key_choice.addItemWithTitle_(title + (" · Recommended" if key_id == "ctrl_l" else ""))
         self.key_choice.setTarget_(self)
         self.key_choice.setAction_("selectKey:")
         content.addSubview_(self.key_choice)
-        label("Sound", 40, 178, 134, 15, 0.3)
-        self.sound_choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 309), (306, 32)), False)
+        label("Sound", 40, 195, 134, 15, 0.3)
+        self.sound_choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 292), (306, 32)), False)
         self.sound_choice.setAccessibilityLabel_("Recording sound")
         for sound in SOUND_PRESETS:
             self.sound_choice.addItemWithTitle_(sound.label if sound.start_hz else "Silent")
         self.sound_choice.setTarget_(self)
         self.sound_choice.setAction_("selectSound:")
         content.addSubview_(self.sound_choice)
-        box = A.NSBox.alloc().initWithFrame_(((38, 188), (444, 110)))
+        box = A.NSBox.alloc().initWithFrame_(((38, 174), (444, 109)))
         box.setBoxType_(A.NSBoxCustom)
         box.setCornerRadius_(12)
         box.setBorderWidth_(1)
         box.setBorderColor_(A.NSColor.separatorColor())
         box.setFillColor_(A.NSColor.controlBackgroundColor())
         content.addSubview_(box)
-        self.tip = label("", 54, 230, 412, 14, 0.3, height=23)
-        self.sample = label("", 54, 256, 412, 16, height=65)
+        self.tip = label("", 54, 245, 412, 14, 0.3, height=23)
+        self.sample = label("", 54, 271, 412, 16, height=65)
         self.sample.setAccessibilityLabel_("Practice transcript")
-        self.instructions = label("", 40, 339, 440, 13, height=49)
+        self.instructions = label("", 40, 350, 440, 13, height=42)
         label("Practice stays out of Recent and your clipboard.", 40, 395, 440, 13, secondary=True)
-        self.compare = button("Compare models", "back:", 450, 159, 153)
         self.pages.append(list(content.subviews())[start:])
         self.chip = detect_chip()
         self.refresh()
@@ -172,7 +177,7 @@ class Welcome(A.NSObject):
         for index, page in enumerate(self.pages, 1):
             for view in page:
                 view.setHidden_(index != self.step)
-        self.back.setHidden_(self.step != 2)
+        self.back.setHidden_(self.step == 1)
         self.back.setEnabled_(not app._is_recording)
         self.skip.setEnabled_(not app._is_recording)
         self.done.setEnabled_(not app._is_recording)
@@ -202,8 +207,9 @@ class Welcome(A.NSObject):
             self.update_models()
         else:
             self.done.setTitle_("Finish")
-            busy = app._is_recording or app._ptt_held
-            self.compare.setEnabled_(not busy)
+            busy = app._is_recording or app._ptt_held or app._reload_in_progress
+            self.practice_model.setEnabled_(not busy)
+            self.back.setEnabled_(not busy)
             self.key_choice.setEnabled_(not busy)
             self.sound_choice.setEnabled_(not busy)
             self.sound_choice.selectItemAtIndex_(app._prefs.sound_preset)
@@ -213,14 +219,18 @@ class Welcome(A.NSObject):
                 current = "Speech only"
             result = f"{current} · {self.last_result}" if self.last_result else current
             note = f"After setup, click where you want to type. Hold {key}, speak and release to paste."
-            if app._is_recording:
+            if app._reload_in_progress:
+                title, sample = "Preparing " + current, "You can try another sentence as soon as the model is ready."
+            elif app._status_item.title.startswith("○ Model load failed"):
+                title, sample = "Couldn’t switch models", "Choose Back to retry or select another model."
+            elif app._is_recording:
                 title = f"{key} detected · Listening…"
                 sample = f"Tap {key} to stop." if app._recording_locked else f"Release {key} to see your words here."
             elif app._status_item.title.startswith("○ Mic error"):
                 title, sample = "Microphone unavailable", "Check your input device in the waveform menu."
             elif self.transcript:
                 title, sample = result, self.transcript
-                note = "Processing time for this clip. Choose Compare models and repeat the same sentence."
+                note = "To compare times, change Cleanup above and repeat the same sentence."
                 if self.previous_result:
                     note = f"Previous clip · {self.previous_result}. Times include speech recognition and cleanup."
             elif self.last_result:
@@ -237,6 +247,43 @@ class Welcome(A.NSObject):
             self.tip.setStringValue_(title)
             self.sample.setStringValue_(sample)
 
+    def selectModel_(self, sender):
+        index = sender.indexOfSelectedItem()
+        selected = self.options[index]
+        if selected is None:
+            return
+        self.choice.selectItemAtIndex_(index)
+        if not is_model_cached(QUALITY_PRESETS[selected].llm_model.hf_repo):
+            # Confirm the download size before changing preferences.
+            sender.selectItemAtIndex_(0)
+            self.back_(sender)
+            return
+        self.remember_result()
+        self.apply_model(selected)
+        self.app._reload_pipeline()
+        self.next_check = 0
+        self.refresh()
+
+    @objc.python_method
+    def remember_result(self):
+        if self.transcript:
+            self.previous_result = self.tip.stringValue()
+        self.transcript = self.last_result = ""
+
+    @objc.python_method
+    def apply_model(self, selected):
+        app = self.app
+        # Discard late practice results from the previous model.
+        app._welcome_id += 1
+        app._prefs.quality_preset = selected
+        app._prefs.llm_cleanup = True
+        if app._prefs.writing_style == "raw":
+            app._prefs.writing_style = "clean"
+        app._prefs.save()
+        app._apply_prefs()
+        app._build_menu()
+        self.populate_choices()
+
     def selectSound_(self, sender):
         self.app._set_sound(sender.indexOfSelectedItem())
 
@@ -249,13 +296,18 @@ class Welcome(A.NSObject):
     def populate_choices(self):
         prefs = self.app._prefs
         active = prefs.quality_preset if prefs.llm_cleanup and prefs.writing_style != "raw" else None
-        self.options = [None] + [i for i in (1, 2) if i != active]
+        self.options = [None] + [i for i in (1, 2, 3) if i != active]
         current = QUALITY_PRESETS[active].label if active is not None else "Speech only"
+        self.practice_model.removeAllItems()
+        self.practice_model.addItemWithTitle_(current)
         self.choice.removeAllItems()
         suffix = "Recommended" if active == 2 else "Current setting"
         self.choice.addItemWithTitle_(f"{current} · {suffix}")
         for index in self.options[1:]:
-            self.choice.addItemWithTitle_(QUALITY_PRESETS[index].label + (" · Recommended" if index == 2 else ""))
+            preset = QUALITY_PRESETS[index]
+            self.choice.addItemWithTitle_(preset.label + (" · Recommended" if index == 2 else ""))
+            suffix = "" if is_model_cached(preset.llm_model.hf_repo) else " · Download…"
+            self.practice_model.addItemWithTitle_(preset.label + suffix)
 
     @objc.python_method
     def update_models(self):
@@ -316,9 +368,8 @@ class Welcome(A.NSObject):
         self.models.setStringValue_(status.removesuffix(" · Click to retry"))
 
     def back_(self, sender):
-        if self.step == 3 and self.transcript:
-            self.previous_result = self.tip.stringValue()
-            self.transcript = self.last_result = ""
+        if self.step == 3:
+            self.remember_result()
         self.waiting = False
         self.step = max(1, self.step - 1)
         self.next_check = 0
@@ -334,14 +385,7 @@ class Welcome(A.NSObject):
         elif self.step == 2:
             selected = self.options[self.choice.indexOfSelectedItem()]
             if selected is not None:
-                app._prefs.quality_preset = selected
-                app._prefs.llm_cleanup = True
-                if app._prefs.writing_style == "raw":
-                    app._prefs.writing_style = "clean"
-                app._prefs.save()
-                app._apply_prefs()
-                app._build_menu()
-                self.populate_choices()
+                self.apply_model(selected)
             if selected is not None or not app._pipeline:
                 self.waiting = True
                 app._reload_pipeline()

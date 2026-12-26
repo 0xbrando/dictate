@@ -1055,6 +1055,7 @@ class DictateMenuBarApp(rumps.App):
                 new_pipeline.preload_models(
                     on_progress=lambda msg: self._post_ui("status", msg)
                 )
+                new_pipeline.warm_up()
                 with self._pipeline_lock:
                     running = self._pipeline
                     if running and running.cleanup_available and not new_pipeline.cleanup_available:
@@ -1240,7 +1241,7 @@ class DictateMenuBarApp(rumps.App):
         # pending practice recording into a paste in another application.
         self._practice_id = self._welcome_id if self._welcome is not None else 0
         if self._practice_id:
-            if self._welcome is None or self._welcome.step != 3:
+            if self._welcome is None or self._welcome.step != 3 or self._reload_in_progress:
                 return
             from dictate.welcome import mic_allowed
             if not mic_allowed():
@@ -1306,6 +1307,11 @@ class DictateMenuBarApp(rumps.App):
         self._work_queue.put((audio, self._practice_id))
 
     def _worker_loop(self) -> None:
+        # Prime on the transcription worker while the user can already record.
+        pipeline = self._pipeline
+        if pipeline is not None and self._work_queue.empty() and not self._stop_event.is_set():
+            pipeline.warm_up()
+        del pipeline
         while not self._stop_event.is_set():
             try:
                 audio, practice_id = self._work_queue.get(timeout=0.5)
