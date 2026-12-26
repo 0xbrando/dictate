@@ -150,7 +150,7 @@ class TestZshCompletions:
         content = (COMPLETIONS_DIR / "dictate.zsh").read_text()
         assert "1.5B" in content  # fast
         assert "2B" in content  # balanced
-        assert "3B" in content  # quality
+        assert "4B" in content  # quality
 
     def test_zsh_completion_has_language_descriptions(self):
         content = (COMPLETIONS_DIR / "dictate.zsh").read_text()

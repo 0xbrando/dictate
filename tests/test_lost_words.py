@@ -192,9 +192,11 @@ BROKEN = {"load_model.side_effect": OSError("no internet")}
      "The request to delete the last paragraph and add a new one about pricing cannot be fulfilled because "
      "the original transcript was not provided."),
     ("Can you tell me what the capital of Australia is?", "The capital of Australia is Canberra."),
+    ("What is the capital of Australia and what is the capital of New Zealand?",
+     "The capital of Australia is Canberra and the capital of New Zealand is Wellington."),
     ("hola necesito que me mandes el informe antes del viernes", "Hello, please send me the report before Friday."),
     ("明日の会議は三時からに変更になりました", "Tomorrow's meeting has moved to three."),
-], ids=["obeyed", "refused", "explained", "answered", "translated", "japanese"])
+], ids=["obeyed", "refused", "explained", "answered", "answered in the same words", "translated", "japanese"])
 def test_a_cleanup_model_that_replaces_your_words_is_ignored(spoken, reply):
     pipeline = _pipeline(**{"cleanup.return_value": reply})
     pipeline._whisper.transcribe.return_value = spoken

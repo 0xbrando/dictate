@@ -845,6 +845,8 @@ def _keeps_the_words(spoken: str, cleaned: str) -> bool:
     In testing, ordinary edits changed up to 40% of the words (mostly spoken numbers becoming
     digits) and replaced text changed at least 43%.
     """
+    if re.search("[?？]", spoken) and not re.search("[?？]", cleaned):
+        return False  # An answer can reuse most words of the question.
     before, after = (
         Counter(w for w in _WORDS.findall(re.sub("['’]", "", text.lower())) if w not in _FILLERS)
         for text in (spoken, cleaned)
@@ -918,7 +920,7 @@ class TranscriptionPipeline:
         for model in [
             LLMModel.QWEN25_1_5B,
             LLMModel.QWEN35_2B,
-            LLMModel.QWEN_3B,
+            LLMModel.QWEN35_4B,
             LLMModel.QWEN3_0_6B,
             LLMModel.QWEN3_1_7B,
         ]:

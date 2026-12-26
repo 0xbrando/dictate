@@ -13,8 +13,9 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - Dictated requests such as "write me a Python function" are typed as you said them. The
-  cleanup model could answer, refuse or translate them and type that instead. If it still
-  tries, Dictate uses your own words and the menu says cleanup was skipped.
+  cleanup model could answer, refuse or translate them and type that instead. When Dictate
+  notices this, it uses your own words and the menu says cleanup was skipped. **Fast** still
+  gets it wrong more often than the other two models.
 - Cleanup adds missing punctuation and capital letters more reliably. **Fast** no longer
   turns most text lowercase.
 - Deleting a model in **Manage Models** frees its disk space. With recent versions of the

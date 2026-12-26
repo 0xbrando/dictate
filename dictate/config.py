@@ -94,7 +94,7 @@ def delete_cached_model(hf_repo: str) -> bool:
     from pathlib import Path
     import shutil
 
-    cache_dir = Path.home() / ".cache" / "huggingface" / "hub"
+    cache_dir = (Path.home() / ".cache" / "huggingface" / "hub").resolve()
     model_dir = cache_dir / f"models--{hf_repo.replace('/', '--')}"
 
     if model_dir.is_dir():

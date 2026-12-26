@@ -99,7 +99,7 @@ The PTT key is configurable: Left Control, Right Control, Right Command, or eith
 
 Clean, already formatted phrases of up to 8 words can skip cleanup. Translation and other writing styles still use the LLM.
 
-You can dictate requests to other apps, such as "write me a function that reverses a string". If the cleanup model answers or translates your words instead of tidying them, Dictate types what you said and the menu shows **Ready (cleanup skipped)**. This check covers the **Clean Up** style without translation.
+You can dictate requests to other apps, such as "write me a function that reverses a string". If Dictate notices that the cleanup model answered or translated your words instead of tidying them, it types what you said and the menu shows **Ready (cleanup skipped)**. This check covers the **Clean Up** style without translation.
 
 ### Local STT Engine Stack
 

@@ -21,9 +21,10 @@ def _shared_model(home, monkeypatch, repo):
     hub = home / ".cache" / "huggingface" / "hub"
     model_dir = hub / f"models--{repo.replace('/', '--')}"
     (model_dir / "blobs").mkdir(parents=True)
-    (model_dir / "snapshots" / "abc123").mkdir(parents=True)
+    commit = model_dir / "snapshots" / repo.replace("/", "-")  # Real commit names are unique
+    commit.mkdir(parents=True)
     (model_dir / "blobs" / "f00").write_bytes(b"\x00" * 2048)
-    (model_dir / "snapshots" / "abc123" / "model.safetensors").symlink_to("../../blobs/f00")
+    (commit / "model.safetensors").symlink_to("../../blobs/f00")
     assert shared.publish_blob_to_shared_store(
         blob_path=str(model_dir / "blobs" / "f00"), xet_hash="a" * 64, cache_dir=hub, expected_size=2048
     )
@@ -43,6 +44,16 @@ class TestDeleteCachedModel:
         assert weights.stat().st_size == 2048  # The second model still needs it.
 
         assert delete_cached_model("test/second")
+        assert not weights.exists()
+
+    def test_frees_the_space_when_the_cache_is_a_link_to_another_disk(self, tmp_path, monkeypatch):
+        weights = (_shared_model(tmp_path, monkeypatch, "test/model") / "blobs" / "f00").resolve()
+        home = tmp_path / "home"
+        home.mkdir()
+        (home / ".cache").symlink_to(tmp_path / ".cache")
+        monkeypatch.setattr(Path, "home", lambda: home)
+
+        assert delete_cached_model("test/model")
         assert not weights.exists()
 
     def test_delete_existing_model_real(self, tmp_path, monkeypatch):

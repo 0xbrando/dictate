@@ -40,7 +40,7 @@ All dependencies used by Dictate and their respective licenses.
 | Qwen3.5-4B-MLX-4bit | Apache-2.0 | https://huggingface.co/mlx-community/Qwen3.5-4B-MLX-4bit |
 | Qwen2.5-3B-Instruct-4bit | Qwen Research (non-commercial) | https://huggingface.co/mlx-community/Qwen2.5-3B-Instruct-4bit |
 
-Dictate downloads these models from their authors and does not include them. Qwen2.5-3B is only used if you set `DICTATE_LLM_MODEL=qwen-3b`.
+Dictate downloads these models from their authors and does not include them. Qwen2.5-3B was the Quality model up to version 2.5.5. Newer versions do not use it, but it stays on disk until you delete it.
 
 ## License Compatibility
 
