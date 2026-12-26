@@ -18,7 +18,6 @@ from dictate.audio import AudioCapture, list_input_devices, play_tone
 from dictate.config import (
     Config,
     OutputMode,
-    WHISPER_MODEL,
     delete_cached_model,
     get_cached_model_disk_size,
     get_model_size_str,
@@ -28,6 +27,7 @@ from dictate.model_download import download_model, is_download_in_progress
 from collections import deque
 from pathlib import Path
 
+from dictate import popups
 from dictate.icons import cleanup_temp_files, generate_reactive_icon, get_icon_path
 from dictate.output import PastePermissionError, create_output_handler
 from dictate.presets import (
@@ -76,6 +76,11 @@ MIN_BAR_H = 5
 MAX_BAR_H = 30
 
 
+def _with_tile(item: rumps.MenuItem, symbol: str, color: str) -> rumps.MenuItem:
+    popups.add_tile(item._menuitem, symbol, color)
+    return item
+
+
 class DictateMenuBarApp(rumps.App):
     def __init__(self) -> None:
         super().__init__("", quit_button=None)
@@ -110,13 +115,7 @@ class DictateMenuBarApp(rumps.App):
         self._reload_in_progress = False
         self._last_device_check: float = 0.0
         self._known_device_ids: set[int] = {d.index for d in list_input_devices()}
-        whisper_cached = is_model_cached(WHISPER_MODEL)
-        llm_cached = is_model_cached(self._prefs.llm_model.hf_repo)
-        if whisper_cached and llm_cached:
-            init_status = "◐ Loading models..."
-        else:
-            init_status = "◐ Downloading models (first launch)..."
-        self._status_item = rumps.MenuItem(init_status, callback=lambda _: None)
+        self._status_item = rumps.MenuItem("◐ Getting ready...", callback=lambda _: None)
         self._build_menu()
 
     # ── UI queue (thread-safe main-thread updates) ─────────────────
@@ -209,34 +208,35 @@ class DictateMenuBarApp(rumps.App):
         pause_label = "Resume Dictation" if self._paused else "Pause Dictation"
 
         # Build Advanced submenu for power-user features
-        advanced_menu = rumps.MenuItem("Advanced...")
-        advanced_menu.add(self._build_llm_toggle())
-        advanced_menu.add(self._build_login_toggle())
+        advanced_menu = _with_tile(rumps.MenuItem("Advanced..."), "gearshape.fill", "Gray")
+        advanced_menu.add(_with_tile(self._build_llm_toggle(), "wand.and.stars", "Purple"))
+        advanced_menu.add(_with_tile(self._build_login_toggle(), "power", "Green"))
         advanced_menu.add(None)
-        advanced_menu.add(self._build_stt_menu())
-        advanced_menu.add(self._build_ptt_key_menu())
-        advanced_menu.add(self._build_sound_menu())
+        advanced_menu.add(_with_tile(self._build_stt_menu(), "waveform", "Red"))
+        advanced_menu.add(_with_tile(self._build_ptt_key_menu(), "keyboard.fill", "Gray"))
+        advanced_menu.add(_with_tile(self._build_sound_menu(), "speaker.wave.2.fill", "Pink"))
         advanced_menu.add(None)
-        advanced_menu.add(self._build_input_lang_menu())
-        advanced_menu.add(self._build_output_lang_menu())
+        advanced_menu.add(_with_tile(self._build_input_lang_menu(), "globe", "Blue"))
+        advanced_menu.add(_with_tile(self._build_output_lang_menu(), "character.bubble.fill", "Teal"))
         advanced_menu.add(None)
-        advanced_menu.add(self._build_endpoint_menu())
-        advanced_menu.add(self._build_dictionary_menu())
-        advanced_menu.add(self._build_manage_models_menu())
+        advanced_menu.add(_with_tile(self._build_endpoint_menu(), "network", "Indigo"))
+        advanced_menu.add(_with_tile(self._build_dictionary_menu(), "character.book.closed.fill", "Orange"))
+        advanced_menu.add(_with_tile(self._build_manage_models_menu(), "internaldrive.fill", "Gray"))
+        pause_icon = ("play.fill", "Green") if self._paused else ("pause.fill", "Orange")
 
         self.menu = [
             self._status_item,
             None,
-            self._build_writing_style_menu(),
-            self._build_quality_menu(),
-            self._build_mic_menu(),
+            _with_tile(self._build_writing_style_menu(), "pencil", "Indigo"),
+            _with_tile(self._build_quality_menu(), "sparkles", "Purple"),
+            _with_tile(self._build_mic_menu(), "mic.fill", "Blue"),
             None,
-            self._build_recent_menu(),
+            _with_tile(self._build_recent_menu(), "clock.fill", "Teal"),
             None,
             advanced_menu,
             None,
-            rumps.MenuItem(pause_label, callback=self._on_pause_toggle),
-            rumps.MenuItem("Quit Dictate", callback=self._on_quit, key="q"),
+            _with_tile(rumps.MenuItem(pause_label, callback=self._on_pause_toggle), *pause_icon),
+            _with_tile(rumps.MenuItem("Quit Dictate", callback=self._on_quit, key="q"), "xmark", "Gray"),
         ]
 
     def _build_mic_menu(self) -> rumps.MenuItem:
@@ -522,15 +522,14 @@ class DictateMenuBarApp(rumps.App):
         if not hf_repo:
             return
 
-        # Show confirmation dialog
-        result = rumps.alert(
-            title="Delete Model",
-            message=f"Delete {preset_label}?\n\nThis will free {size}.",
+        if popups.confirm(
+            f"Delete {preset_label}?",
+            f"This frees {size} on your Mac.",
+            icon=("trash.fill", "Red"),
             ok="Delete",
             cancel="Cancel",
-        )
-
-        if result == 1:  # Delete button clicked
+            destructive=True,
+        ):
             if delete_cached_model(hf_repo):
                 self._post_ui("notify", f"Deleted {preset_label}")
 
@@ -551,7 +550,7 @@ class DictateMenuBarApp(rumps.App):
 
                 self._post_ui("rebuild_menu")
             else:
-                rumps.alert("Error", f"Failed to delete {preset_label}")
+                popups.warn("Couldn’t delete the model", f"{preset_label} is still on this Mac. Please try again.")
 
     def _on_open_cache_folder(self, _sender: rumps.MenuItem) -> None:
         """Open the HuggingFace cache folder in Finder."""
@@ -561,7 +560,7 @@ class DictateMenuBarApp(rumps.App):
         if cache_path.exists():
             subprocess.run(["open", str(cache_path)])
         else:
-            rumps.alert("Cache Not Found", f"Cache directory does not exist:\n{cache_path}")
+            popups.warn("No models yet", "They’ll show up here after the first download.")
 
     # ── Menu callbacks ─────────────────────────────────────────────
 
@@ -603,14 +602,15 @@ class DictateMenuBarApp(rumps.App):
         name = next((dev.name for dev in list_input_devices() if dev.index == idx), None)
         if name is None:
             return
-        keep = rumps.alert(
-            title="Is this your microphone?",
-            message=f"Dictate is set to record from “{name}”. Older versions could switch to the wrong "
-            "microphone, so please check this once.\n\nYou can change it any time under Input Device.",
-            ok="Yes, Keep It",
-            cancel="Use Mac Default",
+        keep = popups.confirm(
+            "Is this your microphone?",
+            f"Dictate is using “{name}”. An older version may have picked the wrong one.",
+            icon=("mic.fill", "Blue"),
+            ok="Keep It",
+            cancel="Mac Default",
+            take_keyboard=False,  # it opens by itself, so a stray Enter must not answer it
         )
-        self._select_microphone(idx if keep == 1 else None)
+        self._select_microphone(idx if keep else None)
 
     def _on_quality_select(self, sender: rumps.MenuItem) -> None:
         from dictate.config import LLMBackend
@@ -715,16 +715,15 @@ class DictateMenuBarApp(rumps.App):
 
     def _on_endpoint_custom(self, _sender: rumps.MenuItem) -> None:
         """Handle custom endpoint input."""
-        window = rumps.Window(
-            message="Enter LLM endpoint (host:port):",
-            title="LLM Endpoint",
-            default_text=self._prefs.llm_endpoint,
+        new_endpoint = popups.ask_text(
+            "LLM Endpoint",
+            "Enter the address of your model server.",
+            icon=("network", "Indigo"),
             ok="Set",
-            cancel="Cancel",
+            text=self._prefs.llm_endpoint,
+            placeholder="localhost:11434",
         )
-        response = window.run()
-        if response.clicked and response.text.strip():
-            new_endpoint = response.text.strip()
+        if new_endpoint:
             # Remove protocol prefix if user included it
             if new_endpoint.startswith("http://"):
                 new_endpoint = new_endpoint[7:]
@@ -736,7 +735,7 @@ class DictateMenuBarApp(rumps.App):
             import re
             if not re.match(r'^[a-zA-Z0-9._-]+(:\d{1,5})?$', new_endpoint):
                 logger.warning("Invalid endpoint format: %s", new_endpoint)
-                rumps.alert("Invalid endpoint", "Enter a valid host:port (e.g. localhost:8005)")
+                popups.warn("That address won’t work", "Use a host and port, like localhost:8005.")
                 return
             if new_endpoint and new_endpoint != self._prefs.llm_endpoint:
                 self._prefs.update_endpoint(new_endpoint)
@@ -881,17 +880,15 @@ class DictateMenuBarApp(rumps.App):
         self._reload_pipeline()
 
     def _on_dict_add(self, _sender: rumps.MenuItem) -> None:
-        window = rumps.Window(
-            message="Enter a word or phrase to always spell correctly:",
-            title="Add to Personal Dictionary",
-            default_text="",
+        new_word = popups.ask_text(
+            "Add to Dictionary",
+            "Dictate will spell it exactly the way you type it.",
+            icon=("character.book.closed.fill", "Orange"),
             ok="Add",
-            cancel="Cancel",
+            placeholder="Word or phrase",
         )
-        response = window.run()
-        if response.clicked and response.text.strip():
+        if new_word:
             words = Preferences.load_dictionary()
-            new_word = response.text.strip()
             if new_word not in words:
                 words.append(new_word)
                 Preferences.save_dictionary(words)
