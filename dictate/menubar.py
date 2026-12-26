@@ -1171,6 +1171,7 @@ class DictateMenuBarApp(rumps.App):
 
     def _start_keyboard_listener(self) -> None:
         from pynput import keyboard
+        from dictate.shortcut import ShortcutListener
 
         def on_press(key: keyboard.Key | keyboard.KeyCode | None) -> None:
             if self._paused:
@@ -1207,7 +1208,7 @@ class DictateMenuBarApp(rumps.App):
                 if not self._recording_locked:
                     self._stop_recording()
 
-        self._listener = keyboard.Listener(on_press=on_press, on_release=on_release)
+        self._listener = ShortcutListener(on_press=on_press, on_release=on_release)
         self._listener.daemon = True
         self._listener.start()
 

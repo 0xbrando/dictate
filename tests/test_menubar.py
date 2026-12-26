@@ -1195,20 +1195,22 @@ class TestCleanupModelUnavailable:
 class TestStartKeyboardListenerR2:
     """Test _start_keyboard_listener (lines 929-962)."""
 
+    @pytest.fixture(autouse=True)
+    def mock_shortcut(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "dictate.shortcut", MagicMock())
+
     def test_listener_starts(self, mock_app):
         mock_listener_cls = MagicMock()
         mock_listener_instance = MagicMock()
         mock_listener_cls.return_value = mock_listener_instance
-        keyboard_mock = sys.modules["pynput.keyboard"]
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._start_keyboard_listener()
         mock_listener_cls.assert_called_once()
         mock_listener_instance.start.assert_called_once()
 
     def test_ptt_starts_recording(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._start_recording = MagicMock()
         mock_app._paused = False
         mock_app._start_keyboard_listener()
@@ -1220,9 +1222,8 @@ class TestStartKeyboardListenerR2:
         mock_app._start_recording.assert_called_once()
 
     def test_ptt_release_stops(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._stop_recording = MagicMock()
         mock_app._ptt_held = True
         mock_app._recording_locked = False
@@ -1236,9 +1237,8 @@ class TestStartKeyboardListenerR2:
         mock_app._stop_recording.assert_called_once()
 
     def test_paused_ignores(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._start_recording = MagicMock()
         mock_app._paused = True
         mock_app._start_keyboard_listener()
@@ -1249,9 +1249,9 @@ class TestStartKeyboardListenerR2:
         mock_app._start_recording.assert_not_called()
 
     def test_space_locks_recording(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
+        keyboard_mock = sys.modules["pynput.keyboard"]
         keyboard_mock.Key = MagicMock()
         keyboard_mock.Key.space = "SPACE_KEY"
         mock_app._ptt_held = True
@@ -1267,9 +1267,8 @@ class TestStartKeyboardListenerR2:
         assert mock_app._recording_locked
 
     def test_locked_unlocks_on_ptt(self, mock_app):
-        keyboard_mock = sys.modules["pynput.keyboard"]
         mock_listener_cls = MagicMock()
-        keyboard_mock.Listener = mock_listener_cls
+        sys.modules["dictate.shortcut"].ShortcutListener = mock_listener_cls
         mock_app._stop_recording = MagicMock()
         mock_app._recording_locked = True
         mock_app._paused = False
