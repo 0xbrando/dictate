@@ -981,11 +981,11 @@ class TranscriptionPipeline:
             whisper_cached = is_model_cached(self._whisper._config.model)
             if not whisper_cached:
                 if on_progress:
-                    on_progress(f"Downloading {engine_name} model...")
+                    on_progress("Downloading speech model, one time only...")
 
                 def whisper_progress(percent: float) -> None:
                     if on_progress:
-                        on_progress(f"Downloading {engine_name} ({int(percent)}%)...")
+                        on_progress(f"Downloading speech model, one time only ({int(percent)}%)...")
 
                 try:
                     download_model(self._whisper._config.model, progress_callback=whisper_progress)
@@ -994,7 +994,7 @@ class TranscriptionPipeline:
                     raise
 
         if on_progress:
-            label = "Checking ANE binary..." if is_ane else f"Loading {engine_name}..."
+            label = "Getting speech ready, slower the first time..." if is_ane else f"Loading {engine_name}..."
             on_progress(label)
         self._whisper.load_model()
 
@@ -1008,7 +1008,7 @@ class TranscriptionPipeline:
             self.cleanup_available = False
 
     def _preload_cleanup(self, on_progress=None) -> None:
-        from dictate.config import is_model_cached
+        from dictate.config import get_model_size_str, is_model_cached
         from dictate.model_download import download_model
 
         # Load fast cleaner if configured
@@ -1029,12 +1029,13 @@ class TranscriptionPipeline:
         if llm_repo and not isinstance(self._cleaner, APITextCleaner):
             llm_cached = is_model_cached(llm_repo)
             if not llm_cached:
+                size = get_model_size_str(llm_repo)
                 if on_progress:
-                    on_progress("Downloading LLM model...")
+                    on_progress(f"Downloading text cleanup, one time only ({size})...")
 
                 def llm_progress(percent: float) -> None:
                     if on_progress:
-                        on_progress(f"Downloading LLM ({int(percent)}%)...")
+                        on_progress(f"Downloading text cleanup, one time only ({int(percent)}% of {size})...")
 
                 try:
                     download_model(llm_repo, progress_callback=llm_progress)
@@ -1048,7 +1049,7 @@ class TranscriptionPipeline:
                 on_progress("Connecting to API server...")
         else:
             if on_progress:
-                on_progress("Loading LLM...")
+                on_progress("Getting text cleanup ready...")
         self._cleaner.load_model()
 
     def _pick_cleaner(self, word_count: int) -> "TextCleaner | APITextCleaner":
