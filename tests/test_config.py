@@ -88,6 +88,7 @@ class TestLLMModel:
         assert "0.6B" in LLMModel.QWEN3_0_6B.hf_repo
         assert "1.7B" in LLMModel.QWEN3_1_7B.hf_repo
         assert "3B" in LLMModel.QWEN_3B.hf_repo
+        assert "4B" in LLMModel.QWEN35_4B.hf_repo
 
     def test_all_models_have_repos(self):
         for model in LLMModel:
@@ -119,7 +120,8 @@ class TestLLMConfig:
         prompt = c.get_system_prompt()
         assert "dictation post-processor" in prompt.lower()
         assert "NEVER answer questions" in prompt
-        assert "Fix punctuation" in prompt
+        assert "punctuation" in prompt
+        assert "What time is it in Paris?" in prompt
 
     def test_system_prompt_professional(self):
         c = LLMConfig(writing_style="professional")
@@ -143,6 +145,8 @@ class TestLLMConfig:
         prompt = c.get_system_prompt(output_language="es")
         assert "Spanish" in prompt
         assert "TRANSLATE" in prompt
+        assert "Fix punctuation" in prompt  # The wording for English made a small model stop translating.
+        assert "Paris" not in prompt
 
     def test_system_prompt_translation_via_config(self):
         c = LLMConfig(writing_style="clean", output_language="ja")

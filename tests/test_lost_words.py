@@ -184,6 +184,45 @@ def test_a_crash_in_cleanup_types_the_spoken_words():
 BROKEN = {"load_model.side_effect": OSError("no internet")}
 
 
+@pytest.mark.parametrize("spoken, reply", [
+    ("write me a python function that reverses a string", "def reverse_string(s):\n    return s[::-1]"),
+    ("delete the last paragraph and add a new one about pricing",
+     "I cannot answer questions or provide suggestions. I am a dictation post-processor."),
+    ("delete the last paragraph and add a new one about pricing",
+     "The request to delete the last paragraph and add a new one about pricing cannot be fulfilled because "
+     "the original transcript was not provided."),
+    ("Can you tell me what the capital of Australia is?", "The capital of Australia is Canberra."),
+    ("hola necesito que me mandes el informe antes del viernes", "Hello, please send me the report before Friday."),
+    ("明日の会議は三時からに変更になりました", "Tomorrow's meeting has moved to three."),
+], ids=["obeyed", "refused", "explained", "answered", "translated", "japanese"])
+def test_a_cleanup_model_that_replaces_your_words_is_ignored(spoken, reply):
+    pipeline = _pipeline(**{"cleanup.return_value": reply})
+    pipeline._whisper.transcribe.return_value = spoken
+    assert pipeline.process(CLIP) == spoken
+    assert pipeline.last_cleanup_failed
+
+
+@pytest.mark.parametrize("spoken, reply", [
+    ("um so like let's meet on monday no wait tuesday at four", "Let's meet on Tuesday at four."),
+    ("my email is j dot okafor at example dot com", "My email is j.okafor@example.com."),
+    ("open cooper netties", "Open Kubernetes."),
+    ("明日の会議は三時からに変更になりました", "明日の会議は、三時からに変更になりました。"),
+], ids=["fillers and correction", "email address", "dictionary word", "japanese"])
+def test_ordinary_tidying_is_kept(spoken, reply):
+    pipeline = _pipeline(**{"cleanup.return_value": reply})
+    pipeline._whisper.transcribe.return_value = spoken
+    assert pipeline.process(CLIP) == reply
+    assert not pipeline.last_cleanup_failed
+
+
+@pytest.mark.parametrize("change", [{"writing_style": "email"}, {"output_language": "es"}], ids=["style", "translation"])
+def test_rewriting_and_translating_may_change_every_word(change):
+    pipeline = _pipeline(**{"cleanup.return_value": "Buenos días a todos los presentes."})
+    pipeline._llm_config = LLMConfig(**change)
+    pipeline._whisper.transcribe.return_value = "good morning everyone in the room today"
+    assert pipeline.process(CLIP) == "Buenos días a todos los presentes."
+
+
 @patch("dictate.config.is_model_cached", return_value=True)
 def test_dictation_works_when_the_cleanup_model_cannot_load(_cached):
     pipeline = _pipeline(**BROKEN)
@@ -200,12 +239,12 @@ def test_dictation_works_when_the_cleanup_model_cannot_load(_cached):
 
 @patch("dictate.config.is_model_cached", return_value=True)
 def test_a_broken_fast_model_leaves_short_clips_to_the_server(_cached):
-    pipeline = _pipeline(**{"cleanup.return_value": "Can you send me the notes?"})
+    pipeline = _pipeline(**{"cleanup.return_value": "Can you send me the notes from the meeting, please?"})
     pipeline._fast_cleaner = MagicMock(**BROKEN)
     pipeline.preload_models()
 
     assert pipeline.cleanup_available
-    assert pipeline.process(CLIP) == "Can you send me the notes?"
+    assert pipeline.process(CLIP) == "Can you send me the notes from the meeting, please?"
 
 
 @patch("dictate.config.is_model_cached", return_value=True)

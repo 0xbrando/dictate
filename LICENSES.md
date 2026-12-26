@@ -30,12 +30,17 @@ All dependencies used by Dictate and their respective licenses.
 
 | Model | License | URL |
 |-------|---------|-----|
-| parakeet-tdt-0.6b-v3 | Apache-2.0 | https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3 |
-| whisper-large-v3-turbo | MIT | https://huggingface.co/mlx-community/whisper-large-v3-turbo |
-| Qwen2.5-1.5B-Instruct-4bit | Qwen Research | https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit |
-| Qwen2.5-3B-Instruct-4bit | Qwen Research | https://huggingface.co/mlx-community/Qwen2.5-3B-Instruct-4bit |
-| Qwen2.5-7B-Instruct-4bit | Qwen Research | https://huggingface.co/mlx-community/Qwen2.5-7B-Instruct-4bit |
-| Qwen2.5-14B-Instruct-4bit | Qwen Research | https://huggingface.co/mlx-community/Qwen2.5-14B-Instruct-4bit |
+| parakeet-ultra-coreml | CC-BY-4.0 | https://huggingface.co/FluidInference/parakeet-ultra-coreml |
+| parakeet-tdt-0.6b-v3-coreml | CC-BY-4.0 | https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml |
+| parakeet-tdt-0.6b-v3 | CC-BY-4.0 | https://huggingface.co/mlx-community/parakeet-tdt-0.6b-v3 |
+| whisper-large-v3-turbo | MIT | https://huggingface.co/openai/whisper-large-v3-turbo |
+| Qwen3-ASR-0.6B-8bit | Apache-2.0 | https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit |
+| Qwen2.5-1.5B-Instruct-4bit | Apache-2.0 | https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit |
+| Qwen3.5-2B-4bit | Apache-2.0 | https://huggingface.co/mlx-community/Qwen3.5-2B-4bit |
+| Qwen3.5-4B-MLX-4bit | Apache-2.0 | https://huggingface.co/mlx-community/Qwen3.5-4B-MLX-4bit |
+| Qwen2.5-3B-Instruct-4bit | Qwen Research (non-commercial) | https://huggingface.co/mlx-community/Qwen2.5-3B-Instruct-4bit |
+
+Dictate downloads these models from their authors and does not include them. Qwen2.5-3B is only used if you set `DICTATE_LLM_MODEL=qwen-3b`.
 
 ## License Compatibility
 
