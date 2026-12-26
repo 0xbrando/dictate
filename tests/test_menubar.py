@@ -2140,3 +2140,19 @@ def test_desktop_waits_for_choice_only_during_setup(mock_app, completed, explici
             mock_app._reload_pipeline()
         thread.return_value.start.assert_called_once()
         assert not mock_app._startup_pending
+
+
+def test_disabled_event_tap_stops_recording_before_restarting(mock_app):
+    mock_app._listener = MagicMock()
+    mock_app._listener.enabled.return_value = False
+    mock_app._ptt_held = mock_app._is_recording = True
+    with (
+        patch.dict(sys.modules, {"dictate.welcome": MagicMock()}),
+        patch("dictate.output._accessibility_trusted", return_value=True),
+        patch.object(mock_app, "_stop_recording") as stop,
+    ):
+        mock_app._check_shortcut()
+        mock_app._listener.stop.assert_called_once()
+        stop.assert_called_once()
+        assert not mock_app._ptt_held
+        assert "unavailable" in mock_app._shortcut_issue

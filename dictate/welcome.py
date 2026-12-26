@@ -1,6 +1,7 @@
 """First dictation in a private, native practice window."""
 from __future__ import annotations
 
+import re
 import time
 
 import AppKit as A
@@ -30,6 +31,7 @@ class Welcome(A.NSObject):
     def show(self, app):
         self.app = app
         self.step = 1
+        self.waiting = False
         self.transcript = ""
         self.next_check = 0
         self.window = A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -102,14 +104,26 @@ class Welcome(A.NSObject):
         self.populate_choices()
         content.addSubview_(self.choice)
         self.detail = label("", 40, 220, 440, 14, height=75)
-        self.models = label("", 40, 308, 440, 15, 0.3, height=54)
-        label("Speech recognition uses a separate model. Missing files download once. You can change cleanup later in Quality.",
+        self.models = label("", 40, 291, 440, 14, 0.3, height=42)
+        self.progress = A.NSProgressIndicator.alloc().initWithFrame_(((40, 163), (440, 16)))
+        self.progress.setStyle_(A.NSProgressIndicatorBarStyle)
+        self.progress.setAccessibilityLabel_("Model preparation")
+        content.addSubview_(self.progress)
+        label("This edits your words after speech recognition. Switch models anytime in Quality. Missing files download once.",
               40, 366, 440, 13, secondary=True, height=55)
         self.pages.append(list(content.subviews())[start:])
         start = len(content.subviews())
 
-        self.tip = label("", 40, 145, 440, 17, 0.3, height=50)
-        self.sample = label("", 40, 195, 440, 18, height=86)
+        label("Hold to talk", 40, 147, 134, 15, 0.3)
+        self.key_choice = A.NSPopUpButton.alloc().initWithFrame_pullsDown_(((178, 340), (306, 32)), False)
+        self.key_choice.setAccessibilityLabel_("Push-to-talk key")
+        for key_id, title in PTT_KEYS:
+            self.key_choice.addItemWithTitle_(title + (" · Recommended" if key_id == "ctrl_l" else ""))
+        self.key_choice.setTarget_(self)
+        self.key_choice.setAction_("selectKey:")
+        content.addSubview_(self.key_choice)
+        self.tip = label("", 40, 193, 440, 16, 0.3, height=26)
+        self.sample = label("", 40, 223, 440, 16, height=65)
         label("In any app", 40, 295, 440, 15, 0.3)
         self.instructions = label("", 40, 324, 440, 14, height=62)
         label("Practice stays out of Recent and your clipboard.", 40, 393, 440, 13, secondary=True)
@@ -131,6 +145,12 @@ class Welcome(A.NSObject):
         key = dict(PTT_KEYS).get(app._prefs.ptt_key, "Left Control")
         if not (mic and access) and not app._is_recording:
             self.step = 1
+        if self.waiting and self.step == 2 and not app._reload_in_progress:
+            if app._pipeline and app._pipeline.cleanup_available and app._status_item.title.startswith("● Ready"):
+                self.waiting = False
+                self.step = 3
+            elif "retry" in app._status_item.title:
+                self.waiting = False
         for index, page in enumerate(self.pages, 1):
             for view in page:
                 view.setHidden_(index != self.step)
@@ -164,6 +184,8 @@ class Welcome(A.NSObject):
             self.update_models()
         else:
             self.done.setTitle_("Finish")
+            self.key_choice.setEnabled_(not app._is_recording and not app._ptt_held)
+            self.key_choice.selectItemAtIndex_(next((i for i, (k, _) in enumerate(PTT_KEYS) if k == app._prefs.ptt_key), 0))
             self.instructions.setStringValue_(f"Click where you want to type. Hold {key}, speak, then let go to paste. Find Dictate in the menu bar.")
             if app._is_recording:
                 title = "Listening…"
@@ -179,6 +201,11 @@ class Welcome(A.NSObject):
             self.tip.setStringValue_(title)
             self.sample.setStringValue_(sample)
 
+    def selectKey_(self, sender):
+        self.app._set_ptt_key(PTT_KEYS[sender.indexOfSelectedItem()][0])
+        self.next_check = 0
+        self.refresh()
+
     @objc.python_method
     def populate_choices(self):
         prefs = self.app._prefs
@@ -186,9 +213,10 @@ class Welcome(A.NSObject):
         self.options = [None] + [i for i in (1, 2) if i != active]
         current = QUALITY_PRESETS[active].label if active is not None else "Speech only"
         self.choice.removeAllItems()
-        self.choice.addItemWithTitle_(f"{current} · Current setting")
+        suffix = "Recommended" if active == 2 else "Current setting"
+        self.choice.addItemWithTitle_(f"{current} · {suffix}")
         for index in self.options[1:]:
-            self.choice.addItemWithTitle_(QUALITY_PRESETS[index].label)
+            self.choice.addItemWithTitle_(QUALITY_PRESETS[index].label + (" · Recommended" if index == 2 else ""))
 
     @objc.python_method
     def update_models(self):
@@ -199,8 +227,8 @@ class Welcome(A.NSObject):
         preset = QUALITY_PRESETS[index]
         cleanup = selected is not None or (prefs.llm_cleanup and prefs.writing_style != "raw")
         description = {
-            1: "Fast uses less memory and makes quick edits",
-            2: "Balanced fixes punctuation and grammar in everyday writing",
+            1: "Fast uses less memory and edits faster. It may miss punctuation or grammar fixes",
+            2: "Start with Balanced for everyday punctuation and grammar. Fast is quicker but may miss some edits",
         }.get(index, preset.description) if cleanup else "Transcribe without rewriting your words"
         missing = False
         if cleanup and index:
@@ -212,12 +240,24 @@ class Welcome(A.NSObject):
             elif size:
                 amount = f"{size * 1000:.0f} MB" if size < 1 else f"{size:g} GB"
                 description += f". About {amount} to download."
-        self.detail.setStringValue_(description)
         status = app._status_item.title[2:]
         failed = "retry" in status or status.startswith(("Missing package", "MLX unavailable"))
         busy = app._reload_in_progress or (not app._startup_pending and not app._pipeline and not failed)
+        if busy:
+            description = "You can leave this open. Practice starts automatically when your models are ready."
+        self.detail.setStringValue_(description)
         self.choice.setEnabled_(not busy)
         if busy:
+            match = re.search(r"(\d+)%", status)
+            if match:
+                self.progress.stopAnimation_(None)
+                self.progress.setIndeterminate_(False)
+                self.progress.setDoubleValue_(min(100, int(match[1])))
+            else:
+                self.progress.setIndeterminate_(True)
+                self.progress.startAnimation_(None)
+            if status.endswith("Open setup") or status.startswith("Ready"):
+                status = "Preparing your models…"
             self.done.setTitle_("Preparing…")
             self.done.setEnabled_(False)
         elif selected is not None or app._startup_pending:
@@ -229,9 +269,15 @@ class Welcome(A.NSObject):
             status = "Cleanup unavailable. You can practice without it."
         else:
             status = "Ready for practice"
+        if not busy:
+            self.progress.stopAnimation_(None)
+            self.progress.setIndeterminate_(False)
+            self.progress.setDoubleValue_(100 if status == "Ready for practice" else 0)
+        self.progress.setHidden_(not busy and status != "Ready for practice")
         self.models.setStringValue_(status.removesuffix(" · Click to retry"))
 
     def back_(self, sender):
+        self.waiting = False
         self.step = max(1, self.step - 1)
         self.next_check = 0
         self.refresh()
@@ -255,6 +301,7 @@ class Welcome(A.NSObject):
                 app._build_menu()
                 self.populate_choices()
             if selected is not None or not app._pipeline:
+                self.waiting = True
                 app._reload_pipeline()
             elif not app._reload_in_progress:
                 self.step = 3

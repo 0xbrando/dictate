@@ -652,7 +652,11 @@ class DictateMenuBarApp(rumps.App):
         self._build_menu()
 
     def _on_ptt_key_select(self, sender: rumps.MenuItem) -> None:
-        key_id = sender._key_id  # type: ignore[attr-defined]
+        self._set_ptt_key(sender._key_id)  # type: ignore[attr-defined]
+
+    def _set_ptt_key(self, key_id: str) -> None:
+        if self._is_recording or self._ptt_held:
+            return
         self._prefs.ptt_key = key_id
         self._prefs.save()
         self._apply_prefs()
@@ -1149,6 +1153,12 @@ class DictateMenuBarApp(rumps.App):
             issue = "Allow Microphone · Open setup"
         elif not _accessibility_trusted():
             issue = "Allow Accessibility · Open setup"
+        elif listener is not None and listener.is_alive() and not listener.enabled():
+            issue = "Shortcut unavailable · Open setup"
+            listener.stop()
+            self._recording_locked = self._ptt_held = False
+            if self._is_recording:
+                self._stop_recording()
         elif listener is None or not listener.is_alive():
             # pynput can exit without raising when macOS refuses its event tap.
             issue = "Starting shortcut…" if listener is None else "Shortcut unavailable · Open setup"
@@ -1363,7 +1373,7 @@ class DictateMenuBarApp(rumps.App):
             self._audio.stop()
         self._stop_event.set()
         try:
-            self._work_queue.put_nowait(np.zeros((0,), dtype=np.int16))
+            self._work_queue.put_nowait((np.zeros((0,), dtype=np.int16), 0))
         except queue.Full:
             pass
         if self._worker and self._worker.is_alive():

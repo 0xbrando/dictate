@@ -16,21 +16,30 @@ events = []
 listener = ShortcutListener(on_press=lambda k: events.append(('down', k)),
                             on_release=lambda k: events.append(('up', k)))
 
+expected = []
 def check():
-    for code, flags, kind in [
-        (59, q.kCGEventFlagMaskControl, q.kCGEventFlagsChanged),
-        (49, q.kCGEventFlagMaskControl, q.kCGEventKeyDown),
-        (59, 0, q.kCGEventFlagsChanged),
+    for key, flags in [
+        (keyboard.Key.ctrl_l, q.kCGEventFlagMaskControl),
+        (keyboard.Key.ctrl_r, q.kCGEventFlagMaskControl),
+        (keyboard.Key.cmd_r, q.kCGEventFlagMaskCommand),
+        (keyboard.Key.alt_l, q.kCGEventFlagMaskAlternate),
+        (keyboard.Key.alt_r, q.kCGEventFlagMaskAlternate),
     ]:
-        event = q.CGEventCreateKeyboardEvent(None, code, True)
-        q.CGEventSetFlags(event, flags)
-        listener._handle_message(None, kind, event, None, False)
+        expected.extend([('down', key), ('down', keyboard.Key.space), ('up', key)])
+        for code, mask, kind in [
+            (key.value.vk, flags, q.kCGEventFlagsChanged),
+            (0, flags, q.kCGEventKeyDown),
+            (49, flags, q.kCGEventKeyDown),
+            (key.value.vk, 0, q.kCGEventFlagsChanged),
+        ]:
+            event = q.CGEventCreateKeyboardEvent(None, code, True)
+            q.CGEventSetFlags(event, mask)
+            listener._handle_message(None, kind, event, None, False)
     return None
 
 # Exercise the real worker without capturing or posting any system events.
 with patch.object(listener, '_create_event_tap', check):
     listener.start()
     listener.join(4)
-assert events == [('down', keyboard.Key.ctrl_l), ('down', keyboard.Key.space),
-                  ('up', keyboard.Key.ctrl_l)], events
+assert events == expected and len(events) == 15, events
 """], check=True, timeout=15)
