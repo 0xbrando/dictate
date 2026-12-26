@@ -1827,7 +1827,8 @@ class TestOnChunkReadyR4:
         mock_app._on_chunk_ready(audio)
 
         # Should be on the work queue
-        result = mock_app._work_queue.get(timeout=0.5)
+        result, practice_id = mock_app._work_queue.get(timeout=0.5)
+        assert practice_id == 0
         assert np.array_equal(result, audio)
 
 
@@ -1858,7 +1859,7 @@ class TestWorkerLoopR4:
         """Audio retrieved but stop_event set between while-check and if-check.
         Covers: lines 1018-1019 (stop_event break after get)."""
         audio = np.array([1, 2, 3], dtype=np.int16)
-        mock_app._work_queue.put(audio)
+        mock_app._work_queue.put((audio, 0))
 
         call_count = [0]
 
@@ -1877,7 +1878,7 @@ class TestWorkerLoopR4:
     def test_worker_loop_zero_size_continue(self, mock_app):
         """Zero-size audio → continue without processing.
         Covers: lines 1020-1021 (zero-size continue)."""
-        mock_app._work_queue.put(np.zeros(0, dtype=np.int16))
+        mock_app._work_queue.put((np.zeros(0, dtype=np.int16), 0))
 
         call_count = [0]
 
@@ -2064,3 +2065,22 @@ def test_try_dictate_checks_access_before_practice(mock_app):
         mock_app._on_try_dictate(None)
         assert "Left Option" in popups.confirm.call_args.args[1]
         run.assert_called_with(["open", "-a", "TextEdit"], check=False)
+
+
+@pytest.mark.parametrize("destination", ["open", "closed", "reopened"])
+def test_practice_never_pastes_or_enters_history(mock_app, destination):
+    mock_app._pipeline = MagicMock(cleanup_available=True)
+    mock_app._pipeline.process.return_value = "Only here"
+    mock_app._welcome_id = mock_app._practice_id = 1
+    mock_app._on_chunk_ready(np.ones(100, dtype=np.int16))
+    mock_app._welcome = None if destination == "closed" else MagicMock(transcript="")
+    if destination == "reopened":
+        mock_app._welcome_id += 1
+    with patch.object(mock_app, "_record_stats") as stats:
+        mock_app._process_chunk(*mock_app._work_queue.get_nowait())
+        mock_app._poll_ui(None)
+    stats.assert_not_called()
+    mock_app._output.output.assert_not_called()
+    assert not mock_app._recent
+    if mock_app._welcome is not None:
+        assert mock_app._welcome.transcript == ("Only here" if destination == "open" else "")

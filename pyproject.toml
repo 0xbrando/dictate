@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dictate-mlx"
-version = "2.5.6"
+version = "2.5.7"
 description = "Push-to-talk dictation for Apple Silicon Macs with on-device speech recognition and text cleanup."
 readme = "README.md"
 license = {text = "MIT"}

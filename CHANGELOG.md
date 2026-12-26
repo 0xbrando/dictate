@@ -5,7 +5,9 @@ All notable changes to Dictate are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## [2.5.7] - 2026-12-26
+
+- The experimental Mac app includes its own runtime, speech helper and private practice window. The Python and Homebrew installs use the Terminal guide and TextEdit.
 
 - The waveform stays in the Mac menu bar. Click a failed model status to retry. Dictate waits for the speech model before recording.
 - Setup, `dictate status` and `dictate doctor` now show the speech engine Dictate can use. Opening Dictate again skips duplicate downloads.
