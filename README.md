@@ -144,11 +144,13 @@ If Dictate mishears you, check **Input Device** first. You’ll find **Input Lan
 
 Speech recognition and the built-in cleanup models run on your Mac. Dictate contacts Hugging Face to download models and check for newer copies. You can also ask Dictate to check for updates.
 
-**In this source version**, Dictate only connects to a text server on this Mac. Older releases can allow remote cleanup through `DICTATE_ALLOW_REMOTE_API=1`. This version ignores that setting. If you run your own server, check where it processes requests. For sensitive work, use a built-in model or **Raw**.
+**In this source version**, Dictate keeps dictated text out of macOS notifications and only connects to a text server on this Mac. Older releases can allow remote cleanup through `DICTATE_ALLOW_REMOTE_API=1`. This version ignores that setting. If you run your own server, check where it processes requests. For sensitive work, use a built-in model or **Raw**.
 
 The clipboard is separate from processing. Universal Clipboard, clipboard managers and the app you paste into can have a copy. **Recent** stores entries in memory. **Clear Recent** clears that list only. To keep clipboard contents on one Mac, turn off Handoff and check your clipboard manager's sync settings.
 
 ## Troubleshooting
+
+**A download stopped.** Check your connection and disk space. In the source version, select **Click to retry** in the waveform menu if it appears. If cleanup is unavailable, you can still dictate. Run `dictate doctor` to see which speech engine will load.
 
 **Nothing happens when I hold the key.** Check **Accessibility** and the key under **Advanced...**. Run `dictate doctor` for a permissions and model check.
 

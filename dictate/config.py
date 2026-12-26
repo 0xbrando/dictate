@@ -65,7 +65,23 @@ def is_model_cached(hf_repo: str) -> bool:
 
     cache_dir = Path.home() / ".cache" / "huggingface" / "hub"
     model_dir = cache_dir / f"models--{hf_repo.replace('/', '--')}" / "snapshots"
-    return model_dir.is_dir() and any(model_dir.iterdir())
+    if not model_dir.is_dir():
+        return False
+
+    # Hugging Face creates the snapshot before downloading the weights.
+    for snapshot in model_dir.iterdir():
+        if not (snapshot / "config.json").is_file():
+            continue
+        if any(hf_repo == model.hf_repo for model in LLMModel) and not (snapshot / "tokenizer.json").is_file():
+            continue
+        if any((snapshot / name).is_file() for name in ("model.safetensors", "weights.safetensors")):
+            return True
+        shards = list(snapshot.glob("model-*-of-*.safetensors"))
+        if shards:
+            suffix = f"-of-{len(shards):05d}.safetensors"
+            if all((snapshot / f"model-{i:05d}{suffix}").is_file() for i in range(1, len(shards) + 1)):
+                return True
+    return False
 
 
 def get_model_size_str(hf_repo: str) -> str:

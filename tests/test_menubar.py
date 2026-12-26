@@ -369,6 +369,26 @@ class TestOnQualitySelect:
 
 
 class TestRecording:
+    @pytest.fixture(autouse=True)
+    def ready(self, mock_app):
+        mock_app._pipeline = MagicMock()
+
+    def test_failed_startup_preserves_retry_without_recording(self, mock_app):
+        mock_app._pipeline = None
+        mock_app._audio = MagicMock(is_recording=False)
+        mock_app._post_ui("status", "Model load failed")
+        mock_app._poll_ui(None)
+        mock_app._start_recording()
+        mock_app._audio.start.assert_not_called()
+        assert "Click to retry" in mock_app._status_item.title
+        with patch.object(mock_app, "_reload_pipeline") as reload_models:
+            mock_app._status_item.callback(mock_app._status_item)
+            reload_models.assert_called_once()
+            mock_app._post_ui("status", "Ready")
+            mock_app._poll_ui(None)
+            mock_app._status_item.callback(mock_app._status_item)
+            reload_models.assert_called_once()
+
     def test_start_no_audio(self, mock_app):
         mock_app._audio = None
         mock_app._start_recording()
@@ -496,6 +516,7 @@ class TestEmitOutput:
         mock_app._output = MagicMock()
         mock_app._emit_output("Hello")
         mock_app._output.output.assert_called_once_with("Hello")
+        assert list(mock_app._ui_queue.queue) == [("recent", "Hello")]
 
     def test_output_failure(self, mock_app):
         mock_app._output = MagicMock()

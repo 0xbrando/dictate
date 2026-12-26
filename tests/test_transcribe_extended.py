@@ -108,7 +108,7 @@ class TestTempWavContext:
         assert path_ref is not None
         assert not os.path.exists(path_ref)
 
-    @patch("dictate.transcribe.wav_write", side_effect=OSError("disk full"))
+    @patch("scipy.io.wavfile.write", side_effect=OSError("disk full"))
     def test_write_failure_raises_runtime_error(self, mock_write):
         audio = np.zeros(100, dtype=np.int16)
         with pytest.raises(RuntimeError, match="disk full"):
