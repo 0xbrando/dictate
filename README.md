@@ -4,7 +4,7 @@ Click where you’d normally type. Hold <kbd>Left Control</kbd>, speak, then let
 
 **With the built-in models, your audio and transcript stay on your Mac during processing.** You don’t need an account or an API key. If you use Apple’s Universal Clipboard, [nearby devices can paste the result too](#use-two-macs).
 
-[Install](#install) · [RAM and storage](#how-much-ram-do-i-need) · [First dictation](#your-first-dictation) · [Languages](#speaking-more-than-one-language) · [Sounds](#choose-your-sounds) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Full guide](docs/guide.md)
+[Install](#install) · [Smart cleanup](#smart-cleanup) · [RAM and storage](#how-much-ram-do-i-need) · [First dictation](#your-first-dictation) · [Languages](#speaking-more-than-one-language) · [Sounds](#choose-your-sounds) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Full guide](docs/guide.md)
 
 ![A black desk microphone beside a laptop in blue and purple light](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/desk-mic.jpg)
 
@@ -21,6 +21,14 @@ Dictate processed this **4.24-second** recording on an M5 Max.
 | Speech recognition and Balanced cleanup | **228 ms** |
 
 Ten runs per setting with models already loaded. I used one synthetic English clip and the Parakeet v3 speech helper. These times exclude recording, loading models and pasting. [See the method and individual timings](docs/speed.md).
+
+## Smart cleanup
+
+Say “Can we move the meeting to Friday?” If your speech engine gets it right, Dictate can paste that sentence straight away, even with **Balanced (2B)** selected.
+
+Your speech engine always goes first. In **Clean Up**, Dictate checks transcripts of up to eight words for capitalization, punctuation and common filler words at the start. If the text passes, Dictate skips the editing model for that clip. Longer sentences and rougher drafts go to the editor you picked.
+
+Translation and styles like **Bullet Points** still use the editor. Choose **Raw** to skip editing altogether.
 
 ## How much RAM do I need?
 
@@ -86,11 +94,29 @@ Look for the little waveform at the top of your screen. Click it to see whether 
 If you see **Try Dictate…**, choose it. It checks whether Dictate can paste and offers to open TextEdit so you can try a sentence. Older releases may skip this step.
 
 <details>
-<summary>Preview the standalone Mac app in development</summary>
+<summary>See the three-step Mac app walkthrough (preview)</summary>
 
-The Mac app walks you through permissions and lets you try a sentence right in the window. Your practice sentence stays out of Recent and the clipboard. This preview shows an example download in progress. The standalone app isn’t available for download yet.
+The standalone Mac app is still in development. Python and Homebrew use the Terminal setup above.
 
-<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Dictate setup with microphone and Accessibility controls, local model progress and a practice area">
+**1. Allow the microphone and shortcut**
+
+Dictate checks which permissions you’ve already granted. Microphone lets it hear you. Accessibility lets it detect your shortcut and paste into other apps.
+
+<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/setup-permissions.png" width="520" alt="Dictate recognizes microphone access and offers to open Accessibility settings">
+
+**2. Pick a cleanup model**
+
+Start with **Balanced** for everyday writing. **Fast** uses less memory and may miss some edits. Dictate shows what’s already on your Mac before you download anything.
+
+<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/setup-model.png" width="520" alt="Balanced (2B) selected and already available on this Mac">
+
+**3. Try a sentence**
+
+Pick a shortcut and a sound, or choose **Silent**. Hold the key, speak and release it to see your words and processing time. Switch **Cleanup** and repeat the sentence to compare models. Your practice text stays out of Recent and the clipboard.
+
+<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Practice box with Fast cleanup, Left Control and Soft Pop selected">
+
+Already know your way around? Choose **Skip for now** to use your current settings. Dictate downloads any missing models. You can reopen the walkthrough from **Try Dictate…** in the waveform menu.
 
 </details>
 
