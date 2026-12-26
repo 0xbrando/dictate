@@ -5,7 +5,7 @@ All notable changes to Dictate are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.5.6] - 2026-12-25
 
 ### Added
 - `dictate config set api_model NAME` chooses the model on your own LLM server, so text
@@ -44,6 +44,7 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The old model stays on disk until you delete it: **Manage Models > Old Quality (3B)**.
 - Pop-ups share one look: the same size, a clear icon and shorter wording. Menu rows have
   plain icons too.
+- `mlx-lm` 0.31.3 or later is now required.
 - Dictate no longer keeps a hidden copy of recent dictation in memory. **Recent** is the
   only list, and **Clear Recent** empties it.
 
