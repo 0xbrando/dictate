@@ -116,17 +116,17 @@ QUALITY_PRESETS: list[QualityPreset] = [
     QualityPreset(
         label="Fast (1.5B)",
         llm_model=LLMModel.QWEN25_1_5B,
-        description="Lowest RAM, quick cleanup",
+        description="Quick edits, least memory",
     ),
     QualityPreset(
         label="Balanced (2B)",
         llm_model=LLMModel.QWEN35_2B,
-        description="Default, best speed/quality tradeoff",
+        description="Everyday punctuation and grammar",
     ),
     QualityPreset(
         label="Quality (4B)",
         llm_model=LLMModel.QWEN35_4B,
-        description="Slower, best polish",
+        description="Larger model for rewrites",
     ),
 ]
 

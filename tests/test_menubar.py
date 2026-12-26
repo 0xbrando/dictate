@@ -849,6 +849,12 @@ class TestCleanupIconTempFiles:
 class TestBuildQualityMenuDownload:
     """Test _build_quality_menu with download/not-cached states (lines 281-287)."""
 
+    def test_quality_menu_explains_model_choices(self, mock_app):
+        menu = mock_app._build_quality_menu()
+        titles = [item.title for item in menu._children]
+        assert any("Fast" in title and "least memory" in title for title in titles)
+        assert any("Balanced" in title and "grammar" in title for title in titles)
+
     def test_quality_menu_download_in_progress(self, mock_app):
         """Quality menu shows progress indicator when downloading."""
         mock_app._download_progress = {"mlx-community/some-model": 45.0}
