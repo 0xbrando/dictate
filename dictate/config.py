@@ -39,6 +39,7 @@ class LLMModel(str, Enum):
     QWEN3_1_7B = "qwen3-1.7b"
     QWEN_3B = "qwen-3b"
     QWEN35_2B = "qwen3.5-2b"
+    QWEN35_4B = "qwen3.5-4b"
 
     @property
     def hf_repo(self) -> str:
@@ -48,6 +49,7 @@ class LLMModel(str, Enum):
             LLMModel.QWEN3_1_7B: "mlx-community/Qwen3-1.7B-4bit",
             LLMModel.QWEN_3B: "mlx-community/Qwen2.5-3B-Instruct-4bit",
             LLMModel.QWEN35_2B: "mlx-community/Qwen3.5-2B-4bit",
+            LLMModel.QWEN35_4B: "mlx-community/Qwen3.5-4B-MLX-4bit",
         }
         return repos.get(self, repos[LLMModel.QWEN25_1_5B])
 
@@ -55,7 +57,7 @@ class LLMModel(str, Enum):
 # STT Models
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
 PARAKEET_V3_MODEL = "mlx-community/parakeet-tdt-0.6b-v3"  # 25 European languages, same speed
-QWEN3_ASR_MODEL = "mlx-community/Qwen3-ASR-0.6B-8bit"  # 52 languages, faster than Whisper
+QWEN3_ASR_MODEL = "mlx-community/Qwen3-ASR-0.6B-8bit"  # 30 languages, faster than Whisper
 
 
 def is_model_cached(hf_repo: str) -> bool:
@@ -92,12 +94,20 @@ def delete_cached_model(hf_repo: str) -> bool:
     from pathlib import Path
     import shutil
 
-    cache_dir = Path.home() / ".cache" / "huggingface" / "hub"
+    cache_dir = (Path.home() / ".cache" / "huggingface" / "hub").resolve()
     model_dir = cache_dir / f"models--{hf_repo.replace('/', '--')}"
 
     if model_dir.is_dir():
         try:
-            shutil.rmtree(model_dir)
+            # Large files can sit in a folder shared by all models, which only this library cleans up.
+            from huggingface_hub import scan_cache_dir
+
+            cache = scan_cache_dir(cache_dir)
+            cache.delete_revisions(
+                *(rev.commit_hash for repo in cache.repos if repo.repo_path == model_dir for rev in repo.revisions)
+            ).execute()
+            if model_dir.is_dir():  # An incomplete download, which the library leaves alone
+                shutil.rmtree(model_dir)
             logger.info("Deleted cached model: %s", hf_repo)
             return True
         except Exception as e:
@@ -125,9 +135,9 @@ def get_cached_model_disk_size(hf_repo: str) -> str:
 
     try:
         total_size = 0
-        for path in model_dir.rglob("*"):
-            if path.is_file():
-                total_size += path.stat().st_size
+        # Snapshots are links to files that may sit outside this folder. Count each file once.
+        for path in {path.resolve() for path in model_dir.rglob("*") if path.is_file()}:
+            total_size += path.stat().st_size
 
         # Convert to human-readable format
         for unit in ["B", "KB", "MB", "GB", "TB"]:
@@ -235,6 +245,14 @@ class LLMConfig:
                 "You are a dictation post-processor. "
                 "Fix punctuation and capitalization. "
                 "Output ONLY the cleaned-up text exactly as they said it."
+            ) if target_lang else (
+                # Without examples, small models obey dictated requests or change nothing.
+                "You are a dictation post-processor. "
+                "Add missing punctuation and capital letters. "
+                "Output ONLY the cleaned-up text exactly as they said it. "
+                'Examples: "write me a report about sales by friday" becomes '
+                '"Write me a report about sales by Friday." '
+                '"what time is it in paris" becomes "What time is it in Paris?"'
             ),
             "professional": (
                 "You are a dictation post-processor. "

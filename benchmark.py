@@ -119,7 +119,7 @@ def benchmark_llm_cleanup() -> None:
     models = [
         ("Qwen3 0.6B", LLMModel.QWEN3_0_6B),
         ("Qwen3 1.7B", LLMModel.QWEN3_1_7B),
-        ("Qwen2.5 3B", LLMModel.QWEN_3B),
+        ("Qwen3.5 4B", LLMModel.QWEN35_4B),
     ]
 
     for label, model_choice in models:

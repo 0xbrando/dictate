@@ -871,7 +871,7 @@ class TestCreateFastCleaner:
     @patch("dictate.config.is_model_cached")
     def test_picks_first_cached(self, mock_cached):
         def check(repo):
-            return "Qwen2.5-3B" in repo
+            return "Qwen3.5-4B" in repo
         mock_cached.side_effect = check
 
         config = LLMConfig(backend=LLMBackend.API)

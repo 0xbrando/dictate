@@ -99,13 +99,15 @@ The PTT key is configurable: Left Control, Right Control, Right Command, or eith
 
 Clean, already formatted phrases of up to 8 words can skip cleanup. Translation and other writing styles still use the LLM.
 
+You can dictate requests to other apps, such as "write me a function that reverses a string". If Dictate notices that the cleanup model answered or translated your words instead of tidying them, it types what you said and the menu shows **Ready (cleanup skipped)**. This check covers the **Clean Up** style without translation.
+
 ### Local STT Engine Stack
 
 Dictate is designed around local speech recognition. Switch anytime from the menu bar.
 
 | Engine | Speed | Languages | Notes |
 |--------|-------|-----------|-------|
-| **ANE / FluidAudio** | varies | 25 | Default — Parakeet TDT v3 through Core ML on Apple Neural Engine |
+| **ANE / FluidAudio** | varies | 25 | Default — Parakeet Ultra through Core ML on Apple Neural Engine |
 | **Qwen3-ASR 0.6B** | varies | 30 + 22 dialects | Best broad multilingual local path — includes CJK, Arabic, Hindi |
 | **Parakeet TDT v3 0.6B** | varies | 25 | Fast European-language GPU/MLX fallback |
 | **Whisper Large V3 Turbo** | varies | 99+ | Compatibility fallback for maximum language coverage |
@@ -141,9 +143,9 @@ Dictate does not install every LLM up front. First run downloads the recommended
 
 | Preset | Speed | Size | Best for |
 |--------|-------|------|----------|
-| **Fast — Qwen2.5 1.5B** | varies | 950MB | Lowest RAM, quick cleanup |
-| **Balanced — Qwen3.5 2B** | varies | 1.3GB | Default for most Macs; newer small-model option |
-| **Quality — Qwen2.5 3B** | varies | 1.8GB | Larger alternative; compare on your dictation |
+| **Fast — Qwen2.5 1.5B** | varies | 950MB | Lowest RAM; changes your words more often than Balanced |
+| **Balanced — Qwen3.5 2B** | varies | 1.8GB | Default for most Macs |
+| **Quality — Qwen3.5 4B** | varies | 3.1GB | Default for Max and Ultra chips; best punctuation |
 | **Local API Server** | varies | 0 | Use [your own local LLM server](#local-api-server) |
 
 Clean phrases of up to 8 words can skip cleanup. The app picks a default model for your chip; compare presets on your own dictation.
@@ -191,7 +193,7 @@ swift build -c release
 # Either add it to your PATH or leave it — Dictate finds it automatically
 ```
 
-**First run:** CoreML models download automatically (~2.7GB) and compile for your chip. This takes 1-2 minutes the first time. After that, models are cached and transcription starts instantly.
+**First run:** the Parakeet Ultra model downloads automatically (about 600MB) and compiles for your chip. This takes 1-2 minutes the first time, longer on a slow connection. After that, it loads from disk. If you already have Parakeet v3 from an older version, Dictate keeps using it while Ultra downloads and switches the next time you open the app.
 
 **Requirements:** macOS 14+ (Sonoma or later), Apple Silicon.
 

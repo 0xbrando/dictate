@@ -322,7 +322,7 @@ class TestLLMConfigExtended:
         """Test unknown writing style defaults to clean."""
         config = LLMConfig(writing_style="unknown_style")
         prompt = config.get_system_prompt()
-        assert "Fix punctuation" in prompt  # clean style
+        assert "Add missing punctuation" in prompt  # clean style
 
     def test_model_property_for_all_models(self):
         """Test model property returns correct HF repo for all models."""

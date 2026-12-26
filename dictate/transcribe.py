@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from typing import TYPE_CHECKING
 
 # Suppress huggingface/tqdm progress bars (must be set before imports)
@@ -221,7 +222,7 @@ class ParakeetTranscriber:
 
 
 class Qwen3ASRTranscriber:
-    """Speech-to-text using Qwen3-ASR via mlx-audio — 52 languages, faster than Whisper."""
+    """Speech-to-text using Qwen3-ASR via mlx-audio: 30 languages, faster than Whisper."""
 
     def __init__(self, config: "WhisperConfig") -> None:
         self._config = config
@@ -830,6 +831,30 @@ def _looks_clean(text: str) -> bool:
     return True
 
 
+# ── Did cleanup keep the words? ───────────────────────────────────
+
+_FILLERS = set(" ".join(_FILLER_STARTS).split())
+# Japanese, Chinese, Korean, Thai, Lao, Burmese and Khmer are compared letter by letter.
+_LETTER = "\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
+_WORDS = re.compile(rf"[{_LETTER}]|[^\W_{_LETTER}]+")
+
+
+def _keeps_the_words(spoken: str, cleaned: str) -> bool:
+    """False if the model answered, obeyed, refused or translated the text instead of tidying it.
+
+    In testing, ordinary edits changed up to 40% of the words (mostly spoken numbers becoming
+    digits) and replaced text changed at least 43%.
+    """
+    if re.search("[?？]", spoken) and not re.search("[?？]", cleaned):
+        return False  # An answer can reuse most words of the question.
+    before, after = (
+        Counter(w for w in _WORDS.findall(re.sub("['’]", "", text.lower())) if w not in _FILLERS)
+        for text in (spoken, cleaned)
+    )
+    allowed = max(2, 0.4 * before.total())
+    return (before - after).total() <= allowed and (after - before).total() <= allowed
+
+
 # ── Pipeline ─────────────────────────────────────────────────────
 
 SMART_ROUTING_THRESHOLD = 15  # words — short messages use fast local model
@@ -895,7 +920,7 @@ class TranscriptionPipeline:
         for model in [
             LLMModel.QWEN25_1_5B,
             LLMModel.QWEN35_2B,
-            LLMModel.QWEN_3B,
+            LLMModel.QWEN35_4B,
             LLMModel.QWEN3_0_6B,
             LLMModel.QWEN3_1_7B,
         ]:
@@ -1040,6 +1065,7 @@ class TranscriptionPipeline:
     ) -> str | None:
         import time
 
+        self.last_cleanup_failed = False
         duration_s = len(audio) / self._sample_rate
         logger.info("Processing %.1fs of audio...", duration_s)
 
@@ -1098,6 +1124,16 @@ class TranscriptionPipeline:
             cleaner._last_cleanup_failed = True
             cleaned_text = raw_text
         t3 = time.time()
+
+        if (
+            cleaned_text
+            and self._llm_config.writing_style == "clean"
+            and not needs_translation
+            and not _keeps_the_words(raw_text, cleaned_text)
+        ):
+            logger.warning("Cleanup replaced the words, using raw transcription")
+            cleaner._last_cleanup_failed = True
+            cleaned_text = raw_text
 
         # Surface cleanup failures to UI
         failed = getattr(cleaner, "_last_cleanup_failed", False)

@@ -12,6 +12,17 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cleanup works with Ollama.
 
 ### Fixed
+- Dictated requests such as "write me a Python function" are typed as you said them. The
+  cleanup model could answer, refuse or translate them and type that instead. When Dictate
+  notices this, it uses your own words and the menu says cleanup was skipped. **Fast** still
+  gets it wrong more often than the other two models.
+- Cleanup adds missing punctuation and capital letters more reliably. **Fast** no longer
+  turns most text lowercase.
+- Deleting a model in **Manage Models** frees its disk space. With recent versions of the
+  Hugging Face library, it left the large files behind.
+- **Manage Models** shows the real size of each model. It used to show double.
+- Deleting the cleanup model you are using switches to another one you have. It used to
+  switch to **API Server** every time.
 - Dictate remembers your microphone by name. It used to save a position in a list, so
   unplugging another device could make it record from the wrong one. If your microphone is
   missing when Dictate starts, it uses the macOS default and says so under **Input Device**.
@@ -21,6 +32,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Homebrew and uv copies are told the right command. `dictate update --github` still works.
 
 ### Changed
+- The default speech engine uses Parakeet Ultra. In our tests it made fewer mistakes than
+  Parakeet v3 with background noise, in long recordings and in Spanish, at the same speed.
+  It is about 600 MB and downloads in the background while v3 keeps working. Dictate
+  switches to it the next time you open the app.
+- **Quality** uses Qwen3.5 4B instead of Qwen2.5 3B, whose license does not allow commercial
+  use. If you use **Quality**, the default on Max and Ultra chips, the next launch downloads
+  about 3.1 GB before you can dictate. To skip that, choose **Balanced** before you update.
+  The old model stays on disk until you delete it: **Manage Models > Old Quality (3B)**.
 - Dictate no longer keeps a hidden copy of recent dictation in memory. **Recent** is the
   only list, and **Clear Recent** empties it.
 
