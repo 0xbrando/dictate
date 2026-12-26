@@ -1,30 +1,29 @@
 ---
-name: Bug Report
-about: Something isn't working right
+name: Bug report
+about: Tell us what went wrong and how to reproduce it
 title: "[Bug] "
 labels: bug
 assignees: ''
 ---
 
-**What happened?**
-<!-- Clear description of the bug -->
+This issue is public. Use made-up examples and remove personal details from logs and screenshots. [Report security issues privately](https://github.com/0xbrando/dictate/security/advisories/new).
 
-**Expected behavior**
-<!-- What should have happened -->
+## What happened?
 
-**Steps to reproduce**
-1. 
-2. 
-3. 
+<!-- What did you expect? What did Dictate do instead? -->
 
-**Environment**
-- macOS version: 
-- Chip: (M1/M2/M3/M4, Pro/Max/Ultra)
-- Python version: 
-- Dictate version: (`pip show dictate-mlx`)
-- STT engine: (Whisper / Parakeet)
+## How can we reproduce it?
 
-**Logs**
-<!-- Run `dictate --foreground` and paste relevant output -->
-```
-```
+<!-- Include the shortest steps that show the problem. For dictation, include a sample phrase and the text you got back. -->
+
+## Your setup
+
+- Dictate version (`dictate -V`) and install method
+- macOS version and Mac chip
+- Python version, if installed with Python
+- Speech engine, writing style and quality setting
+- Input and output languages, if relevant
+
+## Relevant error, if any
+
+<!-- Paste only the lines you need from dictate doctor or dictate --foreground. Check them for private information first. -->

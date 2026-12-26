@@ -1,29 +1,18 @@
-# Dictate Assets
+# Dictate images
 
-## Required for .app builds
+[menubar-icon.png](menubar-icon.png) shows the waveform on the left of the Mac menu bar. The [README](../README.md) uses it to help people find Dictate. The app draws its own waveform in [icons.py](../dictate/icons.py).
 
-| File | Size | Purpose |
-|------|------|---------|
-| `dictate.icns` | — | App icon (convert from 1024×1024 PNG) |
-| `menubar-icon.png` | 22×22 | Menu bar icon (template image, single color) |
-| `menubar-icon@2x.png` | 44×44 | Menu bar icon retina |
-| `dmg-background.png` | 600×400 | DMG installer background |
+`banner.png` is a terminal screenshot from 2.5.0. It shows a custom key, an old timing and a microphone name. Keep it out of current setup instructions.
 
-## Generate .icns from PNG
+## Optional app icon
+
+[setup_app.py](../setup_app.py) uses `assets/dictate.icns` if it exists. To build one from a 1024 × 1024 PNG, run these commands inside `assets` with a file named `icon-1024.png`.
 
 ```bash
-# Start with a 1024×1024 PNG named icon-1024.png
 mkdir dictate.iconset
 for size in 16 32 128 256 512; do
     sips -z $size $size icon-1024.png --out dictate.iconset/icon_${size}x${size}.png
     sips -z $((size*2)) $((size*2)) icon-1024.png --out dictate.iconset/icon_${size}x${size}@2x.png
 done
 iconutil -c icns dictate.iconset
-rm -rf dictate.iconset
 ```
-
-## Icon Design Notes
-
-- **App icon**: Microphone + sound wave, clean, recognizable at 16px
-- **Menu bar icon**: Simple silhouette, works on light + dark menu bars
-- **Template image**: Use a single color (black) with transparency — macOS auto-adapts for dark mode

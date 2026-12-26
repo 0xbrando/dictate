@@ -1,68 +1,53 @@
 # Contributing to Dictate
 
-Thanks for your interest in improving Dictate!
+If something broke, [open an issue](https://github.com/0xbrando/dictate/issues/new/choose) with the shortest example that shows it. For a transcription bug, include what you said and what appeared. Use made-up names and phrases. [Report security issues privately](SECURITY.md).
 
-## Quick Start
+## Run the source version
+
+Use an Apple Silicon Mac and Python 3.11 or later. Quit any running copy of Dictate before starting this one. If you're working on a pull request, start a branch from `main`.
 
 ```bash
 git clone https://github.com/0xbrando/dictate.git
 cd dictate
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+python -m pip install -e ".[dev]"
+python -m pytest tests/ -q
+dictate --foreground
 ```
 
-## Running Tests
+See [first-run permissions](README.md#your-first-dictation) if the shortcut or paste doesn't work.
+
+## Build the speech helper
+
+For the Neural Engine path, use macOS 14 or later with Xcode 16 or later. From the repository root, run the following.
 
 ```bash
-python -m pytest tests/ -q
+swift build -c release --package-path swift-stt
+swift-stt/.build/release/dictate-stt check
 ```
 
-All PRs should maintain the existing test coverage (~97%). New features should include tests.
+The source checkout can find the binary there. For a separate Python installation, put the binary on your `PATH`. To test a sample, run `swift-stt/.build/release/dictate-stt transcribe recording.wav`. The app uses `dictate-stt serve` to keep the model loaded between clips.
 
-## Code Style
+## Where to look
 
-- Python 3.11+
-- Ruff linter/formatter
-- Type hints encouraged
-- Docstrings for public methods
+| If you're changing… | Start here |
+| --- | --- |
+| Commands, startup or diagnostics | [menubar_main.py](dictate/menubar_main.py) |
+| Menu items, shortcuts or Recent | [menubar.py](dictate/menubar.py) |
+| Preferences and defaults | [presets.py](dictate/presets.py) and [config.py](dictate/config.py) |
+| Recording and silence detection | [audio.py](dictate/audio.py) |
+| Speech recognition or cleanup | [transcribe.py](dictate/transcribe.py) |
+| Text server connections | [api_http.py](dictate/api_http.py) and [llm_discovery.py](dictate/llm_discovery.py) |
+| Copying and pasting | [output.py](dictate/output.py) |
 
-## What to Work On
+## Before you open a pull request
 
-Check the [issues page](https://github.com/0xbrando/dictate/issues) for open items. Good first contributions:
+1. Keep the change focused. Explain what a user will notice and how to check it.
+2. Add a regression test for a bug or cover the new behavior. Mock the menu and keyboard in unit tests. For a shortcut or microphone change, also describe what you tried on a Mac.
+3. Run `python -m pytest tests/ -q`. If you changed the Swift helper, build it too.
+4. Check the diff for private text, device names and local paths.
 
-- **Bug reports** — If something breaks, file an issue with your macOS version and chip
-- **STT engine improvements** — Better VAD, faster transcription paths
-- **Writing styles** — New cleanup/rewrite modes
-- **Language support** — Test and improve non-English transcription
-- **Documentation** — Tutorials, examples, translations
+Follow the surrounding Python style and Ruff settings. Use type hints and document public methods. For background processes use `subprocess.Popen` because forking after AppKit starts can break macOS apps.
 
-## Architecture
-
-```
-dictate/
-├── menubar_main.py  # CLI entry point, daemon management
-├── menubar.py       # Menu bar UI (rumps)
-├── transcribe.py    # STT pipeline and LLM text cleanup
-├── presets.py       # Menu presets and preference persistence
-├── audio.py         # Audio capture, VAD
-└── config.py        # Runtime config and env vars
-```
-
-## PR Guidelines
-
-1. Branch from `main`
-2. One concern per PR (don't mix features with bug fixes)
-3. Run the full test suite before submitting
-4. Describe what changed, why, and how to test it
-
-## macOS-Specific Notes
-
-- The menu bar UI uses [rumps](https://github.com/jaredks/rumps) — mock it for unit tests
-- MLX operations require Apple Silicon — tests mock the MLX layer
-- Accessibility (keyboard simulation) requires permissions — tests mock this
-- `os.fork()` is incompatible with ObjC/AppKit — use `subprocess.Popen` for daemon mode
-
-## Questions?
-
-Open an issue or start a discussion on the repo.
+Maintainers can follow the [release checklist](docs/homebrew-release.md).

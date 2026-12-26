@@ -1,51 +1,25 @@
-# Security Policy
+# Security and privacy
 
-## Supported Versions
+[Report a security issue privately on GitHub](https://github.com/0xbrando/dictate/security/advisories/new). Please keep it out of public issues. Include the version, what happened, how to reproduce it with sample data and who could be affected. If you have a fix in mind, include it.
 
-| Version | Supported |
-|---------|-----------|
-| 2.5.x   | ✅        |
-| 2.4.x   | ✅        |
-| < 2.4   | ❌        |
+We acknowledge reports within 48 hours and aim to fix critical issues within seven days. We support 2.5.x and 2.4.x. Earlier versions are unsupported.
 
-## Architecture
+## Where your dictation goes
 
-Dictate is designed with security as a first principle:
+- Speech recognition runs on the Mac. Whisper and MLX Parakeet receive audio samples in memory. Engines that need a WAV file use a private temporary directory and remove the file after processing.
+- Built-in cleanup runs on the Mac. The optional API Server setting gives a separate program the transcript and cleanup instructions. Use a server you trust to process them locally.
+- The source version restricts text requests, model discovery and the server check to loopback. It disables proxies and redirects for these requests. Earlier releases can allow remote cleanup with `DICTATE_ALLOW_REMOTE_API=1`. This source version ignores it. Blocked settings leave the original transcript intact.
+- Dictate copies text to the macOS clipboard and pastes into the active app. Clipboard managers and [Universal Clipboard](https://support.apple.com/en-us/102430) can share or retain it. Clearing **Recent** removes the in-memory list of up to ten entries. It doesn't clear other copies.
+- Preferences, your personal dictionary and usage totals live in `~/Library/Application Support/Dictate/`. Stats count words, characters, audio duration and styles. Logs are under `~/Library/Logs/Dictate/`. Review them before sharing.
 
-- **Local processing** — no audio or text leaves your machine unless you turn on a remote text server
-- **Few network calls** — model downloads from Hugging Face, a check there for a newer copy when a model loads, updates you ask for, and the text server you choose, which must be on your Mac unless you set `DICTATE_ALLOW_REMOTE_API=1`
-- **Model repository allowlist** — only `mlx-community/` models accepted; the Neural Engine helper downloads Parakeet from `FluidInference/`
-- **No telemetry, no analytics, no tracking**
-- **System access** — Microphone to hear you, Accessibility for the push-to-talk key and pasting, the clipboard to paste, and a login item if you turn on Launch at Login
+## Network and permissions
 
-## Reporting a Vulnerability
+Dictate downloads models from Hugging Face and may check for newer copies when loading them. MLX models come from `mlx-community/`. The Neural Engine helper uses `FluidInference/`. Update commands also need network access. Dictate has no usage telemetry.
 
-If you discover a security vulnerability, please report it responsibly:
+Microphone permission lets Dictate record. Accessibility lets it detect the push-to-talk key and paste. **Launch at Login** is optional.
 
-1. **Do NOT open a public issue**
-2. Open a [private security advisory](https://github.com/0xbrando/dictate/security/advisories/new) on GitHub
-3. Include:
-   - Description of the vulnerability
-   - Steps to reproduce
-   - Potential impact
-   - Suggested fix (if any)
+## What to report
 
-We will acknowledge receipt within 48 hours and aim to release a fix within 7 days for critical issues.
+Please report unexpected disclosure of audio, clipboard contents or transcripts, unauthorized model sources, code execution and privilege escalation. Physical access attacks, abuse of macOS Accessibility itself and attacks that require modifying the installed package are outside scope.
 
-## Past Security Fixes
-
-- **v2.3.1** — Fixed 6 medium-severity issues: endpoint validation hardening, plist generation security, dependency pinning
-- **v2.0.0** — Model repository allowlist, input sanitization
-
-## Scope
-
-The following are **in scope**:
-- Code execution via crafted input
-- Model loading from unauthorized sources
-- Clipboard data leaks
-- Privilege escalation
-
-The following are **out of scope**:
-- Physical access attacks
-- Accessibility permission abuse (macOS system-level)
-- Attacks requiring modifying the installed package
+Earlier fixes included model source restrictions and input checks in 2.0.0, then endpoint validation, login item handling and dependency pinning in 2.3.1.
