@@ -849,6 +849,12 @@ class TestCleanupIconTempFiles:
 class TestBuildQualityMenuDownload:
     """Test _build_quality_menu with download/not-cached states (lines 281-287)."""
 
+    def test_quality_menu_explains_model_choices(self, mock_app):
+        menu = mock_app._build_quality_menu()
+        titles = [item.title for item in menu._children]
+        assert any("Fast" in title and "least memory" in title for title in titles)
+        assert any("Balanced" in title and "grammar" in title for title in titles)
+
     def test_quality_menu_download_in_progress(self, mock_app):
         """Quality menu shows progress indicator when downloading."""
         mock_app._download_progress = {"mlx-community/some-model": 45.0}
@@ -1013,25 +1019,24 @@ class TestOnEndpointCustom:
         mock_app._prefs.update_endpoint.assert_called_once_with("localhost:8005")
 
     def test_strips_http(self, mock_app):
-        popups.ask_text.return_value = "http://myhost:9000"
+        popups.ask_text.return_value = "http://127.0.0.1:9000"
         mock_app._reload_pipeline = MagicMock()
         mock_app._prefs.llm_endpoint = "localhost:1234"
         mock_app._on_endpoint_custom(MagicMock())
-        mock_app._prefs.update_endpoint.assert_called_once_with("myhost:9000")
+        mock_app._prefs.update_endpoint.assert_called_once_with("127.0.0.1:9000")
 
-    def test_strips_https(self, mock_app):
-        popups.ask_text.return_value = "https://myhost:9000"
+    def test_preserves_https(self, mock_app):
+        popups.ask_text.return_value = "https://127.0.0.1:9000"
         mock_app._reload_pipeline = MagicMock()
-        mock_app._prefs.llm_endpoint = "localhost:1234"
         mock_app._on_endpoint_custom(MagicMock())
-        mock_app._prefs.update_endpoint.assert_called_once_with("myhost:9000")
+        mock_app._prefs.update_endpoint.assert_called_once_with("https://127.0.0.1:9000")
 
     def test_strips_path(self, mock_app):
-        popups.ask_text.return_value = "myhost:9000/v1/completions"
+        popups.ask_text.return_value = "127.0.0.1:9000/v1/completions"
         mock_app._reload_pipeline = MagicMock()
         mock_app._prefs.llm_endpoint = "localhost:1234"
         mock_app._on_endpoint_custom(MagicMock())
-        mock_app._prefs.update_endpoint.assert_called_once_with("myhost:9000")
+        mock_app._prefs.update_endpoint.assert_called_once_with("127.0.0.1:9000")
 
     def test_invalid_rejected(self, mock_app):
         popups.ask_text.return_value = "not a valid!!!"
@@ -2021,3 +2026,20 @@ class TestRecordStats:
 
         loaded = UsageStats.load()
         assert loaded.styles_used == {"clean": 1}
+
+
+def test_try_dictate_checks_access_before_practice(mock_app):
+    mock_app._pipeline = MagicMock()
+    mock_app._prefs.ptt_key = "alt_l"
+    with patch("dictate.output._accessibility_trusted", return_value=False) as trusted, \
+            patch("dictate.menubar.subprocess.run") as run:
+        mock_app._on_try_dictate(None)
+        assert "Accessibility" in popups.confirm.call_args.args[1]
+        run.assert_not_called()
+        popups.confirm.return_value = True
+        mock_app._on_try_dictate(None)
+        run.assert_called_once_with(["open", "-b", "com.apple.systempreferences"], check=False)
+        trusted.return_value = True
+        mock_app._on_try_dictate(None)
+        assert "Left Option" in popups.confirm.call_args.args[1]
+        run.assert_called_with(["open", "-a", "TextEdit"], check=False)

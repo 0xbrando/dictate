@@ -1,117 +1,51 @@
-# Homebrew Release Plan
+# Release Dictate
 
-## Publishing a version
+The [Homebrew formula](../Formula/dictate.rb) lives in this repository. It installs Python dependencies from PyPI in a virtual environment and builds the Swift helper. Test on an Apple Silicon Mac with macOS 14 or later and Xcode 16 or later.
 
-1. Update the version in `pyproject.toml` and `dictate/__init__.py` together.
-2. Run `python -m pytest tests/ -q`, then build with `python -m build` and
-   validate both artifacts with `python -m twine check dist/*`.
-3. Install the wheel in a fresh virtualenv, run `dictate --version` and
-   `python -m pip check`, and check imports of the transcription and menu modules.
-4. Merge the reviewed release commit. Tag that commit `vX.Y.Z`, upload the checked
-   wheel and sdist to PyPI, and attach the same artifacts to a GitHub release.
-   Keep publishing credentials outside the repository.
-5. Download the new GitHub tag archive and compute its SHA-256. Update both the
-   URL and checksum in `Formula/dictate.rb` through a follow-up PR.
-6. Refresh the tap, build the formula and run `brew test 0xbrando/dictate/dictate`.
-   Verify PyPI's published version and the tap's formula version before announcing.
+## Check the release build
 
-The short tap command assumes a separate `homebrew-dictate` repository. This
-project stores its formula in the main repository, so always include the explicit
-repository URL below. The source formula requires Xcode 16+ (Swift 6), macOS 14+
-and Apple Silicon. It resolves Python dependencies from PyPI inside an isolated
-virtualenv; it is not an offline or fully locked Homebrew-core formula.
+1. Set the same version in `pyproject.toml` and `dictate/__init__.py`.
+2. Move the unreleased notes in [the changelog](../CHANGELOG.md) under that version.
+3. Run `python -m pytest tests/ -q`.
+4. Build the helper with `swift build -c release --package-path swift-stt`.
+5. Build the wheel and source archive with `python -m build` in a clean checkout.
+6. Run `python -m twine check dist/*`.
+7. Install the wheel in a fresh virtual environment.
+8. Check `dictate --version` and `python -m pip check`.
+9. From outside the checkout, run `python -c "import dictate.transcribe, dictate.menubar"`.
+10. Try a short dictation, a locked recording and a paste into a blank note.
 
-Dictate supports two possible Homebrew paths:
+## Publish the reviewed version
 
-- `Formula/dictate.rb`: source install that creates a Python virtualenv, builds
-  the Swift ANE helper, and links `dictate` plus `dictate-stt`.
-- Future cask: app-bundle install that needs a reliable DMG release artifact.
-  Add `Cask/dictate.rb` only after packaging/notarization is ready.
+1. Merge the reviewed release change.
+2. Tag the tested commit `vX.Y.Z`, using the release version.
+3. Publish the checked wheel and source archive to PyPI. Keep credentials outside the repository.
+4. Attach the same artifacts to the GitHub release.
+5. Download the GitHub source archive for the tag.
+6. Run `shasum -a 256` on that archive. The formula needs the GitHub archive checksum.
+7. Update the URL and checksum in `Formula/dictate.rb` in a follow-up pull request.
 
-## Target User Flow
+## Check the tap
+
+Use a clean test machine after the formula change merges. The tap needs the explicit URL because it lives in the main repository.
 
 ```bash
 brew tap 0xbrando/dictate https://github.com/0xbrando/dictate
-brew install dictate
+brew install --build-from-source 0xbrando/dictate/dictate
+brew test 0xbrando/dictate/dictate
+dictate --version
+dictate-stt check
 ```
 
-## Formula Checklist
+Confirm that the tap and PyPI both install the intended version before announcing it.
 
-1. Tap the repo:
+## App bundle work
 
-   ```bash
-   brew tap 0xbrando/dictate https://github.com/0xbrando/dictate
-   ```
+The supported Homebrew install uses the formula. A cask still needs a signed, notarized app with a working speech helper.
 
-2. Install the release formula:
-
-   ```bash
-   brew install --build-from-source 0xbrando/dictate/dictate
-   ```
-
-3. Run the formula test:
-
-   ```bash
-   brew test 0xbrando/dictate/dictate
-   ```
-
-4. Confirm both commands are available:
-
-   ```bash
-   dictate --version
-   dictate-stt check
-   ```
-
-5. Advertise:
-
-   ```bash
-   brew tap 0xbrando/dictate https://github.com/0xbrando/dictate
-   brew install dictate
-   ```
-
-## Future Cask Checklist
-
-1. Build the app bundle:
-
-   ```bash
-   scripts/build-app.sh
-   ```
-
-2. Test the generated app locally:
-
-   ```bash
-   open dist/Dictate.app
-   ```
-
-3. Upload `dist/Dictate-vX.Y.Z-arm64.dmg` to the GitHub release.
-
-4. Compute the cask SHA:
-
-   ```bash
-   shasum -a 256 dist/Dictate-vX.Y.Z-arm64.dmg
-   ```
-
-5. Update `Cask/dictate.rb` with the version and SHA.
-
-6. Test the cask from the repo:
-
-   ```bash
-   brew install --cask ./Cask/dictate.rb
-   ```
-
-7. After the cask works locally, advertise:
-
-   ```bash
-brew tap 0xbrando/dictate https://github.com/0xbrando/dictate
-brew install --cask dictate
-   ```
-
-## Notes
-
-- The formula can be public before the cask because it builds from source and does
-  not depend on a notarized DMG.
-- The cask should install the full app experience, not a degraded CLI-only build.
-- The Swift ANE helper should be bundled or discoverable by the app before Brew is
-  promoted as the recommended install path.
-- Notarization is not strictly required for an early technical release, but it is
-  the right bar before pitching Dictate to non-developer Mac users.
+1. Build with `scripts/build-app.sh`. Install `create-dmg` first if you need a disk image. Otherwise the script creates a ZIP.
+2. Test `open dist/Dictate.app` and check that the app finds the helper.
+3. After signing, notarization and clean-machine testing, attach the final DMG to the GitHub release.
+4. Compute its checksum with `shasum -a 256 dist/Dictate-vX.Y.Z-arm64.dmg`.
+5. Put the version and checksum in the proposed `Cask/dictate.rb`.
+6. Test `brew install --cask ./Cask/dictate.rb` before documenting a cask install.

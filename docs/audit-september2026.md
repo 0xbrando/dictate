@@ -1,5 +1,7 @@
 # macOS setup and inference review — September 2026
 
+> Historical report. For current behavior, see [Security and privacy](../SECURITY.md) and [the settings guide](guide.md).
+
 Reviewed against main `c4b1ed8`. This report covers the source fixes and local
 validation, not a signed or notarized release build.
 

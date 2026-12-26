@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import rumps
 
+from dictate.api_http import local_endpoint
 from dictate.audio import AudioCapture, list_input_devices, play_tone
 from dictate.config import (
     Config,
@@ -233,10 +234,40 @@ class DictateMenuBarApp(rumps.App):
             _with_icon(self._build_recent_menu(), "clock"),
             None,
             advanced_menu,
+            _with_icon(rumps.MenuItem("Try Dictate…", callback=self._on_try_dictate), "text.bubble"),
             None,
             _with_icon(rumps.MenuItem(pause_label, callback=self._on_pause_toggle), "play" if self._paused else "pause"),
             _with_icon(rumps.MenuItem("Quit Dictate", callback=self._on_quit, key="q"), "xmark"),
         ]
+
+    def _on_try_dictate(self, _sender: rumps.MenuItem) -> None:
+        from dictate.output import _accessibility_trusted
+
+        if self._paused:
+            popups.warn("Dictation is paused", "Choose Resume Dictation in the waveform menu first.")
+            return
+        if not _accessibility_trusted():
+            if popups.confirm(
+                "Allow Dictate to paste",
+                "Open Privacy & Security, then Accessibility. Allow Dictate or the terminal "
+                "app you started it from. Reopen Dictate after changing permissions.",
+                icon=("keyboard", "Blue"), ok="Open Settings", cancel="Later",
+            ):
+                subprocess.run(["open", "-b", "com.apple.systempreferences"], check=False)
+            return
+        if not self._pipeline:
+            popups.warn("Check the waveform menu", "Wait for Ready before trying a dictation. "
+                        "If a model fails to load, run dictate doctor in Terminal.")
+            return
+        key = dict(PTT_KEYS).get(self._prefs.ptt_key, "Left Control")
+        if popups.confirm(
+            "Try a sentence in TextEdit",
+            f"Open a blank document with ⌘N. Hold {key} and say “Can we meet on Friday?” "
+            "Release the key to paste.\n\nIf macOS asks for microphone access, allow it. "
+            "Dictate uses the clipboard, so you can also paste on a nearby Mac.",
+            icon=("waveform", "Teal"), ok="Open TextEdit", cancel="Later",
+        ):
+            subprocess.run(["open", "-a", "TextEdit"], check=False)
 
     def _build_mic_menu(self) -> rumps.MenuItem:
         mic_menu = rumps.MenuItem("Input Device")
@@ -291,8 +322,7 @@ class DictateMenuBarApp(rumps.App):
                 progress = self._download_progress.get(hf_repo, 0)
                 
                 if cached:
-                    # Model is downloaded - show checkmark
-                    display_label = f"{preset.label} ✓"
+                    display_label = preset.label
                 elif downloading:
                     # Model is downloading - show progress
                     display_label = f"{preset.label} — downloading {int(progress)}%"
@@ -300,7 +330,8 @@ class DictateMenuBarApp(rumps.App):
                     # Model not downloaded - show size and download indicator
                     size = get_model_size_str(hf_repo)
                     display_label = f"{preset.label} ↓ {size}"
-                    
+
+                display_label += f" · {preset.description}"
             item = rumps.MenuItem(display_label, callback=self._on_quality_select)
             item.state = i == self._prefs.quality_preset
             item._preset_index = i  # type: ignore[attr-defined]
@@ -716,26 +747,18 @@ class DictateMenuBarApp(rumps.App):
         """Handle custom endpoint input."""
         new_endpoint = popups.ask_text(
             "LLM Endpoint",
-            "Enter the address of your model server.",
+            "Enter the address of a model server on this Mac.",
             icon=("network", "Blue"),
             ok="Set",
             text=self._prefs.llm_endpoint,
             placeholder="localhost:11434",
         )
         if new_endpoint:
-            # Remove protocol prefix if user included it
-            if new_endpoint.startswith("http://"):
-                new_endpoint = new_endpoint[7:]
-            elif new_endpoint.startswith("https://"):
-                new_endpoint = new_endpoint[8:]
-            # Remove path if included
-            new_endpoint = new_endpoint.split("/")[0]
-            # Validate host:port format
-            import re
-            if not re.match(r'^[a-zA-Z0-9._-]+(:\d{1,5})?$', new_endpoint):
-                logger.warning("Invalid endpoint format: %s", new_endpoint)
-                popups.warn("That address won’t work", "Use a host and port, like localhost:8005.")
+            url = local_endpoint(new_endpoint)
+            if not url:
+                popups.warn("That address won’t work", "Use a server on this Mac, like localhost:11434.")
                 return
+            new_endpoint = url.removeprefix("http://")
             if new_endpoint and new_endpoint != self._prefs.llm_endpoint:
                 self._prefs.update_endpoint(new_endpoint)
                 self._prefs.save()
@@ -893,7 +916,7 @@ class DictateMenuBarApp(rumps.App):
                 Preferences.save_dictionary(words)
                 self._config.llm.dictionary = words
                 self._build_menu()
-                logger.info("Added '%s' to dictionary", new_word)
+                logger.info("Added a dictionary entry")
 
     def _on_dict_remove(self, sender: rumps.MenuItem) -> None:
         word = sender._dict_word  # type: ignore[attr-defined]
@@ -903,7 +926,7 @@ class DictateMenuBarApp(rumps.App):
             Preferences.save_dictionary(words)
             self._config.llm.dictionary = words or None
             self._build_menu()
-            logger.info("Removed '%s' from dictionary", word)
+            logger.info("Removed a dictionary entry")
 
     def _on_dict_clear(self, _sender: rumps.MenuItem) -> None:
         Preferences.save_dictionary([])

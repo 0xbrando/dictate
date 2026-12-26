@@ -16,6 +16,8 @@ import time
 from importlib.util import find_spec
 from pathlib import Path
 
+from dictate.api_http import api_urlopen, local_endpoint
+
 # Disable HuggingFace telemetry — all inference is local
 os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["DO_NOT_TRACK"] = "1"
@@ -116,7 +118,7 @@ def _config_command(args: list[str]) -> int:
             "type": "int_or_alias",
         },
         "llm_endpoint": {
-            "description": "LLM API endpoint (host:port)",
+            "description": "Local model server (localhost:port)",
             "type": "string",
         },
         "api_model": {
@@ -176,6 +178,12 @@ def _config_command(args: list[str]) -> int:
             print(f"{D}Available keys: {', '.join(CONFIG_KEYS.keys())}{N}", file=sys.stderr)
             return 1
 
+        if key == "llm_endpoint" and not local_endpoint(value):
+            print("Use a server on this Mac, like localhost:11434.", file=sys.stderr)
+            return 1
+        if key == "api_model" and "cloud" in value.lower():
+            print("Choose a local model.", file=sys.stderr)
+            return 1
         prefs = Preferences.load()
         info = CONFIG_KEYS[key]
 
@@ -565,8 +573,10 @@ def _run_doctor() -> int:
             import urllib.error
             url = prefs.validated_api_url.replace("/chat/completions", "/models")
             try:
-                req = urllib.request.urlopen(url, timeout=3)
-                req.close()
+                if not url:
+                    raise urllib.error.URLError("Blocked endpoint")
+                with api_urlopen(urllib.request.Request(url), timeout=3):
+                    pass
                 print(f"  {G}✓{N} LLM endpoint reachable: {prefs.llm_endpoint}")
             except (urllib.error.URLError, OSError):
                 print(f"  {Y}⚠{N} LLM endpoint not reachable: {prefs.llm_endpoint}")
@@ -849,22 +859,11 @@ def _acquire_singleton_lock() -> int | None:
         return None
 
 
-def _first_time_download() -> None:
-    """Download models before daemonizing so users see progress in the terminal.
-
-    Only runs when models aren't cached yet (first install). Returning users
-    skip this instantly since everything is already on disk.
-    """
-    try:
-        tty = open("/dev/tty", "w")
-    except OSError:
-        return  # no terminal attached
-
+def _first_time_download(tty, prefs) -> None:
+    """Show progress for missing models before starting the background app."""
     try:
         from dictate.config import is_model_cached
-        from dictate.presets import Preferences, QUALITY_PRESETS, STT_PRESETS
-
-        prefs = Preferences.load()
+        from dictate.presets import QUALITY_PRESETS, STT_PRESETS
         stt = STT_PRESETS[min(prefs.stt_preset, len(STT_PRESETS) - 1)]
         quality = QUALITY_PRESETS[min(prefs.quality_preset, len(QUALITY_PRESETS) - 1)]
 
@@ -876,7 +875,7 @@ def _first_time_download() -> None:
         if stt.engine != STTEngine.ANE and not is_model_cached(stt.model):
             needed.append((
                 "Speech recognition",
-                "Understands what you say — runs 100% on your Mac",
+                "Turns speech into text on your Mac",
                 stt.model,
             ))
 
@@ -887,7 +886,7 @@ def _first_time_download() -> None:
                 and not is_model_cached(quality.llm_model.hf_repo)):
             needed.append((
                 "Text cleanup",
-                "Fixes grammar and punctuation — no cloud, no API keys",
+                "Adds punctuation and fixes grammar on your Mac",
                 quality.llm_model.hf_repo,
             ))
 
@@ -895,13 +894,13 @@ def _first_time_download() -> None:
             return  # everything cached, skip
 
         D = "\033[2m"
-        W = "\033[97m"
+        W = "\033[1m"
         G = "\033[32m"
-        O = "\033[93m"
+        O = "\033[36m"
         R = "\033[0m"
         BAR_WIDTH = 30
 
-        tty.write(f"  {W}First-time setup{R} {D}— downloading only the selected models{R}\n\n")
+        tty.write(f"  {W}Downloading models{R} {D}These stay on your Mac.{R}\n\n")
         tty.flush()
 
         from dictate.model_download import download_model, get_model_size_gb
@@ -936,17 +935,45 @@ def _first_time_download() -> None:
                 download_model(repo, progress_callback=on_progress)
                 bar_done = "█" * BAR_WIDTH
                 tty.write(f"\r  {G}{bar_done}{R} {G}done{R}\n\n")
-            except Exception as e:
-                tty.write(f"\n  {D}Download failed: {e} — will retry on next launch.{R}\n\n")
-
+            except Exception:
+                tty.write(f"\n  {label} download failed. Check your connection and reopen Dictate.\n\n")
             tty.flush()
-
-        tty.write(f"  {G}All set!{R} {D}Models cached locally — future launches are instant.{R}\n\n")
-        tty.flush()
     except Exception:
-        pass  # don't block startup on any error
-    finally:
-        tty.close()
+        tty.write("  Couldn't check model downloads. Run dictate doctor for details.\n\n")
+
+
+def _show_launch(tty, foreground: bool) -> None:
+    from dictate import __version__
+    from dictate.presets import Preferences, PTT_KEYS
+
+    prefs = Preferences.load()
+    key = dict(PTT_KEYS).get(prefs.ptt_key, "Left Control")
+    teal, gold, bold, reset = "\033[36m", "\033[33m", "\033[1m", "\033[0m"
+    tty.write(fr"""
+  {teal}          _ _      _        _
+         __| (_) ___| |_ __ _| |_ ___
+        / _` | |/ __| __/ _` | __/ _ \
+       | (_| | | (__| || (_| | ||  __/
+        \__,_|_|\___|\__\__,_|\__\___|{reset}  v{__version__}
+
+""")
+    tty.flush()
+    if not foreground:
+        _first_time_download(tty, prefs)
+
+    tty.write(f"""  {bold}Push to talk{reset}
+  Click the waveform in the menu bar. When it says {teal}Ready{reset},
+  open a note or choose {bold}Try Dictate…{reset} to practice.
+
+  {gold}Hold {key}{reset} to speak. Release to paste.
+  {gold}{key} + Space{reset} keeps recording. Tap {key} to finish.
+
+""")
+    if foreground:
+        tty.write("  Keep this window open. Press Control + C to quit.\n\n")
+    else:
+        tty.write("  Dictate starts in the background. You can close Terminal.\n\n")
+    tty.flush()
 
 
 def _daemonize() -> None:
@@ -1066,93 +1093,12 @@ def main() -> int:
         from_github = "--github" in sys.argv
         return _run_update(check_only=check_only, from_github=from_github)
     
-    # Show banner by writing directly to /dev/tty so it always appears in the
-    # terminal even when stdout/stderr are redirected (e.g. via nohup).
     foreground = bool(getattr(sys, "frozen", False)) or "--foreground" in sys.argv or "-f" in sys.argv
     try:
-        _tty = open("/dev/tty", "w")
+        with open("/dev/tty", "w") as tty:
+            _show_launch(tty, foreground)
     except OSError:
-        _tty = None
-
-    if _tty is not None:
-        try:
-            from dictate import __version__
-            Y = "\033[33m"    # yellow/dark orange
-            O = "\033[93m"    # bright yellow/orange
-            W = "\033[97m"    # bright white
-            G = "\033[32m"    # green
-            D = "\033[2m"     # dim
-            B = "\033[1m"     # bold
-            R = "\033[0m"     # reset
-
-            # Auto-detect chip, mic, and PTT key for the banner
-            _chip = _mic = ""
-            _ptt_label = "Left Ctrl"
-            try:
-                from dictate.presets import detect_chip, Preferences, PTT_KEYS
-                _chip = detect_chip()
-                _prefs = Preferences.load()
-                _ptt_label = next(
-                    (label for key, label in PTT_KEYS if key == _prefs.ptt_key),
-                    "Left Ctrl",
-                )
-            except Exception:
-                pass
-            try:
-                import sounddevice as _sd
-                _dev = _sd.query_devices(kind="input")
-                _mic = _dev["name"] if isinstance(_dev, dict) else ""
-            except Exception:
-                _mic = "System Default"
-
-            _hw_line = f"  {D}{_chip}"
-            if _mic:
-                _hw_line += f" · {_mic}"
-            _hw_line += f"{R}\n"
-
-            _tty.write(f"""
-{O}      __   _      __        __
-{O} ____/ /  (_)____/ /_____ _/ /____
-{Y}/ __  /  / / ___/ __/ __ `/ __/ _ \\
-{Y}/ /_/ /  / / /__/ /_/ /_/ / /_/  __/
-{Y}\\__,_/  /_/\\___/\\__/\\__,_/\\__/\\___/{R}
-
-  {W}{B}local voice, instant text.{R}  {D}v{__version__} · ANE-first · no cloud account{R}
-{_hw_line}
-""")
-            _tty.flush()
-            _tty.close()
-            _tty = None
-
-            # Download models (first-time only) — shows progress in terminal
-            if not foreground:
-                _first_time_download()
-
-            _tty = open("/dev/tty", "w")
-            _tty.write(f"""  {O}Dictate is running in your menu bar.{R}
-
-  {W}HOW TO USE{R}
-  {D}Hold{R} {O}{_ptt_label}{R}       {D}talk, release to transcribe{R}
-  {D}Hold{R} {O}{_ptt_label} + Space{R}  {D}lock recording (hands-free){R}
-  {D}Tap{R}  {O}{_ptt_label}{R}       {D}to stop locked recording{R}
-  {D}Change the key, engine, model, and more from the menu bar icon.{R}
-
-  {W}TIPS{R}
-  {D}FluidAudio/Parakeet runs on Apple's Neural Engine — zero GPU usage.{R}
-  {D}Only the selected cleanup model downloads; choose Quality later to fetch others.{R}
-  {D}The Swift helper stays warm, so repeated dictations avoid model reloads.{R}
-  {D}Qwen3-ASR covers broader multilingual local speech when installed.{R}
-  {D}Remote endpoints are blocked unless you explicitly opt in.{R}
-
-  {D}─────────────────────────────────────────{R}
-  {D}You can close this window — Dictate keeps running.{R}
-  {D}Enable {R}{W}Launch at Login{R}{D} from the menu bar to start automatically.{R}
-""")
-            _tty.flush()
-        except Exception:
-            pass
-        finally:
-            _tty.close()
+        pass  # Detached and login launches have no terminal.
 
     # Daemonize if not already in foreground mode
     if not foreground:

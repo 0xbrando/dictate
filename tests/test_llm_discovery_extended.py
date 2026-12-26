@@ -9,10 +9,12 @@ import json
 from unittest.mock import patch
 
 
+import pytest
+
+from dictate.api_http import local_endpoint
 from dictate.llm_discovery import (
     DEFAULT_ENDPOINT,
     _clean_model_name,
-    _normalize_endpoint,
     _try_openai_models,
     _try_ollama_tags,
     discover_llm,
@@ -20,70 +22,23 @@ from dictate.llm_discovery import (
 )
 
 
-class TestNormalizeEndpointExtended:
-    """Extended tests for _normalize_endpoint function."""
+@pytest.mark.parametrize("address,expected", [
+    ("localhost:11434", "http://localhost:11434"),
+    ("  http://localhost:11434/api/tags  ", "http://localhost:11434"),
+    ("https://127.0.0.1:8000/v1/models", "https://127.0.0.1:8000"),
+    ("[::1]:8080", "http://[::1]:8080"),
+    ("localhost:11434?key=value", "http://localhost:11434"),
+])
+def test_local_endpoint(address, expected):
+    assert local_endpoint(address) == expected
 
-    def test_plain_host_port(self):
-        """Test plain host:port format."""
-        assert _normalize_endpoint("localhost:11434") == "localhost:11434"
 
-    def test_ip_address_port(self):
-        """Test IP address:port format."""
-        assert _normalize_endpoint("192.168.1.1:8000") == "192.168.1.1:8000"
-
-    def test_http_prefix_removed(self):
-        """Test http:// prefix is removed."""
-        assert _normalize_endpoint("http://localhost:11434") == "localhost:11434"
-
-    def test_http_with_path(self):
-        """Test http:// with path has path stripped."""
-        assert _normalize_endpoint("http://localhost:11434/v1/chat") == "localhost:11434"
-
-    def test_http_with_trailing_slash(self):
-        """Test http:// with trailing slash."""
-        assert _normalize_endpoint("http://localhost:11434/") == "localhost:11434"
-
-    def test_https_prefix_removed(self):
-        """Test https:// prefix is removed."""
-        assert _normalize_endpoint("https://localhost:11434") == "localhost:11434"
-
-    def test_https_with_path(self):
-        """Test https:// with path."""
-        assert _normalize_endpoint("https://api.example.com/v1/models") == "api.example.com"
-
-    def test_multiple_path_segments(self):
-        """Test path with multiple segments is stripped."""
-        assert _normalize_endpoint("localhost:11434/api/v1/tags") == "localhost:11434"
-
-    def test_leading_trailing_whitespace(self):
-        """Test whitespace is stripped."""
-        assert _normalize_endpoint("  localhost:11434  ") == "localhost:11434"
-
-    def test_with_query_params(self):
-        """Test query params are stripped (path-like behavior)."""
-        # URL with query params - should strip after ?
-        result = _normalize_endpoint("localhost:11434?key=value")
-        assert "localhost:11434" in result
-
-    def test_empty_string(self):
-        """Test empty string returns empty."""
-        assert _normalize_endpoint("") == ""
-
-    def test_only_whitespace(self):
-        """Test whitespace-only string returns empty."""
-        assert _normalize_endpoint("   ") == ""
-
-    def test_just_protocol(self):
-        """Test just protocol returns empty."""
-        assert _normalize_endpoint("http://") == ""
-
-    def test_domain_without_port(self):
-        """Test domain without port."""
-        assert _normalize_endpoint("example.com") == "example.com"
-
-    def test_http_domain_without_port(self):
-        """Test http:// domain without port."""
-        assert _normalize_endpoint("http://example.com") == "example.com"
+@pytest.mark.parametrize("address", ["", "   ", "http://", "example.com", "https://example.com",
+                                     "192.168.1.1:8000", "localhost:65536", "http://[::1"])
+def test_blocked_discovery(address):
+    with patch("dictate.llm_discovery.api_urlopen") as send:
+        assert not discover_llm(address).is_available
+        send.assert_not_called()
 
 
 class MockResponse:

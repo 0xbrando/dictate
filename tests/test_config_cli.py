@@ -226,6 +226,11 @@ class TestConfigSet:
         prefs = Preferences.load()
         assert prefs.sound_preset == 3
 
+    @pytest.mark.parametrize("key,value", [("llm_endpoint", "https://example.com"), ("api_model", "test:cloud")])
+    def test_block_remote_cleanup(self, key, value, _isolate_prefs):
+        assert _run_config("set", key, value) == 1
+        assert not _isolate_prefs[1].exists()
+
     def test_set_llm_endpoint(self, capsys):
         rc = _run_config("set", "llm_endpoint", "localhost:8080")
         assert rc == 0
