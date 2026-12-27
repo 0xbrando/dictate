@@ -1,22 +1,35 @@
-# Dictate · Local voice dictation for Mac
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/dictate-waveform.png" width="640" alt=""><br>
+  Dictate
+</h1>
 
-Dictate is a push-to-talk app for Apple Silicon Macs. Click where you’d normally type. Hold <kbd>Left Control</kbd>, speak, then let go. Dictate pastes your words right there.
+<p align="center">
+  Free, open-source voice dictation for Apple Silicon Macs.<br>
+  Hold <kbd>Left Control</kbd> to speak. Release to paste.
+</p>
 
-**With the built-in models, your audio and transcript stay on your Mac during processing.** You don’t need an account or an API key. If you use Apple’s Universal Clipboard, [nearby devices can paste the result too](#use-two-macs).
+<p align="center">
+  <a href="#install">Install</a> &nbsp;·&nbsp;
+  <a href="#your-first-dictation">Quick start</a> &nbsp;·&nbsp;
+  <a href="#how-fast-is-it">Speed</a> &nbsp;·&nbsp;
+  <a href="#privacy">Privacy</a>
+</p>
 
-[Install](#install) · [First dictation](#your-first-dictation) · [Speed](#how-fast-is-it) · [RAM](#how-much-ram-do-i-need) · [Smart cleanup](#smart-cleanup) · [Languages](#speaking-more-than-one-language) · [Sounds](#choose-your-sounds) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Full guide](docs/guide.md)
+[![Watch the 23-second Dictate demo. The Apple Neural Engine helper transcribed 3.36 seconds of speech in 38 ms on an M5 Max.](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/dictate-demo.png)](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/dictate-demo.mp4)
 
-![A black desk microphone beside a laptop in blue and purple light](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/desk-mic.jpg)
+[Watch with captions](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/dictate-demo.mp4) · [How we measured 38 ms](docs/speed.md#the-dinner-message)
+
+Click where you’d normally type. Dictate pastes your words into your email, chat or document. Once you’ve downloaded the built-in models, you can [dictate offline](#does-dictate-work-offline) without an account, subscription or API key.
 
 ## Install
 
-You’ll need an **Apple Silicon Mac (M1 or newer)** and about **10 GB of free space** for setup and model downloads. If you have 8 GB of RAM, start with **Fast**. For 16 GB or more, try **Balanced**. [See memory measurements](#how-much-ram-do-i-need).
+Allow about 10 GB of free space for setup and model downloads.
 
-Choose one install method. **Python** is the simplest way to get started if you already have Python installed. **Homebrew** also builds the speech helper for Apple’s Neural Engine.
+Start with **Fast** on an 8 GB Mac or **Balanced** on a Mac with 16 GB or more. [Compare memory use](#how-much-ram-do-i-need).
 
 ### Python
 
-Use Python 3.11 or later. Run these commands in Terminal.
+For the simplest setup, use Python 3.11 or later. Run these commands in Terminal.
 
 ```bash
 python3 -m venv ~/.venvs/dictate
@@ -41,9 +54,16 @@ Both methods install published releases. The [standalone Mac app](#your-first-di
 
 ## Your first dictation
 
-Look for the little waveform at the top of your screen. Click it to see whether Dictate is ready.
+After you run `dictate`, click the waveform in the Mac menu bar. Look for **Ready**.
 
-![Dictate launch instructions beside the open waveform menu showing Ready, Writing Style, Quality and Try Dictate](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/first-run.png)
+<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/first-run.png" width="640" alt="Dictate’s Terminal instructions for push-to-talk and hands-free recording">
+
+<details>
+<summary>See the waveform menu</summary>
+
+<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/dictate-menu.png" width="349" alt="Dictate menu showing Ready at the top and Try Dictate below Advanced">
+
+</details>
 
 If you see **Try Dictate…**, choose it. It checks whether Dictate can paste and offers to open TextEdit so you can try a sentence. Older releases may skip this step.
 
@@ -68,7 +88,9 @@ Start with **Balanced** for everyday writing. **Fast** uses less memory and may 
 
 Pick a shortcut and a sound, or choose **Silent**. Hold the key, speak and release it to see your words and processing time. Switch **Cleanup** and repeat the sentence to compare models. The model you leave selected also handles everyday dictation. Your practice text stays out of Recent and the clipboard.
 
-<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Practice box with Fast cleanup, Left Control and Soft Pop selected">
+<img src="https://raw.githubusercontent.com/0xbrando/dictate/main/assets/welcome.png" width="520" alt="Practice result with Balanced (2B), Left Control and Soft Pop selected. Dictate returned the example sentence in 197 ms.">
+
+The time shown is for one [sample recording](docs/speed.md) with the models already loaded. Your results will vary.
 
 Already know your way around? Choose **Skip for now** to use your current settings. Dictate downloads any missing models. You can reopen the walkthrough from **Try Dictate…** in the waveform menu.
 
@@ -94,7 +116,7 @@ For a longer note, press <kbd>Space</kbd> while holding <kbd>Left Control</kbd>.
 
 “Can you move the meeting to Friday? I’ll bring my laptop and the microphone.”
 
-Dictate processed this **4.24-second** recording on an M5 Max.
+On an M5 Max, Dictate’s **Apple Neural Engine (ANE)** helper transcribed this **4.24-second** clip in **40 ms**. With Fast cleanup, the whole processing step took **170 ms**.
 
 | What ran on the Mac | Median time |
 | --- | ---: |
@@ -103,6 +125,10 @@ Dictate processed this **4.24-second** recording on an M5 Max.
 | Speech recognition and Balanced cleanup | **228 ms** |
 
 Ten runs per setting with models already loaded. I used one synthetic English clip and the Parakeet v3 speech helper. These times exclude recording, loading models and pasting. [See the method and individual timings](docs/speed.md).
+
+**Want to try the Neural Engine?** The [Homebrew install](#homebrew) builds the helper. Open **Advanced...**, then **STT Engine** and choose **ANE (Neural Engine)**. You can still pick Fast or Balanced for text cleanup.
+
+**What about the first dictation?** In a separate [Fast test with Parakeet v3 on MLX](docs/speed.md#first-dictation-with-fast), the first sentence took a median of **134 ms** after warm-up. Later runs took **132 ms**. Dictate can warm up in the background while you speak.
 
 ## Smart cleanup
 
@@ -124,7 +150,7 @@ I measured peak memory on an M5 Max using the same short sentence.
 | With Fast cleanup | 4.1 GB |
 | With Balanced cleanup | 4.3 GB |
 
-These are [measurements from one Mac](docs/speed.md#memory). I haven’t tested the minimum RAM needed. macOS and your other apps need memory too. The speed test above used the Neural Engine helper.
+These are [measurements from one Mac](docs/speed.md#memory). I haven’t tested the minimum RAM needed. macOS and your other apps need memory too. The speed table uses the Neural Engine helper. The first-dictation test uses MLX.
 
 ## Fast or Balanced?
 
@@ -183,7 +209,13 @@ If Dictate mishears you, check **Input Device** first. You’ll find **Input Lan
 
 ## Privacy
 
-Speech recognition and the built-in cleanup models run on your Mac. Dictate contacts Hugging Face to download models and check for newer copies. You can also ask Dictate to check for updates.
+### Does Dictate work offline?
+
+Yes. Download the speech model and any cleanup model you want to use while you’re online. You can then dictate with Wi-Fi off. Dictate uses Hugging Face for model downloads and version checks. You can also ask Dictate to check for app updates.
+
+### Does Dictate send my voice or text to a server?
+
+The built-in models process audio and text on your Mac. They don’t send either to a cloud service.
 
 **Starting with 2.5.7**, Dictate keeps dictated text out of macOS notifications and only connects to a text server on this Mac. Older releases can allow remote cleanup through `DICTATE_ALLOW_REMOTE_API=1`. This version ignores that setting. If you run your own server, check where it processes requests. For sensitive work, use a built-in model or **Raw**.
 
@@ -205,4 +237,4 @@ If you use Dictate, a star on [GitHub](https://github.com/0xbrando/dictate) help
 
 For a bug, [open an issue](https://github.com/0xbrando/dictate/issues/new/choose) with a made-up example. [Report security problems privately](SECURITY.md).
 
-[Contributing](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [MIT license](LICENSE) · [Dependencies and model licenses](LICENSES.md)
+[Full guide](docs/guide.md) · [Contributing](CONTRIBUTING.md) · [Release notes](CHANGELOG.md) · [MIT license](LICENSE) · [Dependencies and model licenses](LICENSES.md)

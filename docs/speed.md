@@ -12,6 +12,31 @@ The clock started with a WAV file already on disk. It stopped when the Swift hel
 
 The startup download, model loading, microphone capture, writing the WAV, menu bar processing and paste are outside the timing window. The default helper can also use Parakeet Ultra. This test only measured v3. A single synthetic voice tells us little about accents, noisy rooms or long recordings.
 
+## The dinner message
+
+The [23-second demo](../assets/dictate-demo.mp4) uses an animated chat and a recorded ElevenLabs voice. Dictate transcribed the actual 3.36-second line on an M5 Max.
+
+> Can we move dinner to seven? I'll grab a table by the window.
+
+I converted the spoken line to 16 kHz mono PCM and passed the WAV path to the Apple Neural Engine helper using the same Parakeet v3 setup as above. The first request took 65.02 ms. The next ten took 38.22, 37.84, 36.85, 36.74, 39.13, 39.01, 38.09, 37.85, 37.97 and 37.37 ms. All eleven returned the same text.
+
+The **38 ms** shown in the demo is the rounded median of the ten warm requests (37.91 ms). It measures recognition through the helper. Microphone capture, text cleanup and paste are outside that measurement. The helper uses Core ML, which can also run parts of the model on the CPU.
+
+## First dictation with Fast
+
+On the same M5 Max, I tested the practice window’s processing path with Parakeet v3 on MLX and Fast (Qwen2.5 1.5B, 4-bit). This uses audio already in memory. The Swift helper above uses a file on disk, so compare the two rows below with each other.
+
+| Startup | First sentence | Second | Third | Runs 4 to 13 |
+| --- | ---: | ---: | ---: | ---: |
+| Models loaded, no warm-up | 153 ms | 133 ms | 131 ms | 131 ms |
+| Models loaded, warm-up complete | 134 ms | 131 ms | 131 ms | 132 ms |
+
+Each row shows medians across five fresh Python processes. The last column pools 50 runs per row. With warm-up, the first sentence ranged from 133 to 199 ms. Without it, the range was 148 to 163 ms. Warm-up helped the typical first run, but the slowest run still happened after warm-up.
+
+Loading cached models took a median of **1.29 seconds** across all ten starts. On startup, the menu can show **Ready** as soon as the models load. If the transcription queue is empty, the worker then processes one second of silence and cleans up “Ready.” This took a median of **88 ms** (86 to 677 ms). You can record during that time. If you finish before warm-up completes, your audio can wait in the queue.
+
+To repeat the measurement, use the [sample below](#make-the-same-input) with cached models and `HF_HUB_OFFLINE=1`. Time `TranscriptionPipeline.preload_models()` separately. On a worker thread, either call `warm_up()` once or skip it. Then time 13 calls to `process()` with a monotonic clock. Clear the duplicate-output history between calls in the test harness so the repeated sentence can return. I verified that Fast cleanup ran and returned the same sentence on all 130 calls. These timings exclude imports, downloads, recording, queue time and paste.
+
 ## Make the same input
 
 From a checkout with the [helper built](../CONTRIBUTING.md#build-the-speech-helper), run the following in a fresh temporary directory or use unique filenames.
