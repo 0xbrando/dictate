@@ -1,64 +1,18 @@
 # Dictate · Local voice dictation for Mac
 
-Click where you’d normally type. Hold <kbd>Left Control</kbd>, speak, then let go. Dictate pastes your words right there.
+Dictate is a push-to-talk app for Apple Silicon Macs. Click where you’d normally type. Hold <kbd>Left Control</kbd>, speak, then let go. Dictate pastes your words right there.
 
 **With the built-in models, your audio and transcript stay on your Mac during processing.** You don’t need an account or an API key. If you use Apple’s Universal Clipboard, [nearby devices can paste the result too](#use-two-macs).
 
-[Install](#install) · [Smart cleanup](#smart-cleanup) · [RAM and storage](#how-much-ram-do-i-need) · [First dictation](#your-first-dictation) · [Languages](#speaking-more-than-one-language) · [Sounds](#choose-your-sounds) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Full guide](docs/guide.md)
+[Install](#install) · [First dictation](#your-first-dictation) · [Speed](#how-fast-is-it) · [RAM](#how-much-ram-do-i-need) · [Smart cleanup](#smart-cleanup) · [Languages](#speaking-more-than-one-language) · [Sounds](#choose-your-sounds) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting) · [Full guide](docs/guide.md)
 
 ![A black desk microphone beside a laptop in blue and purple light](https://raw.githubusercontent.com/0xbrando/dictate/main/assets/desk-mic.jpg)
 
-## How fast is it?
-
-“Can you move the meeting to Friday? I’ll bring my laptop and the microphone.”
-
-Dictate processed this **4.24-second** recording on an M5 Max.
-
-| What ran on the Mac | Median time |
-| --- | ---: |
-| Speech recognition alone | **40 ms** |
-| Speech recognition and Fast cleanup | **170 ms** |
-| Speech recognition and Balanced cleanup | **228 ms** |
-
-Ten runs per setting with models already loaded. I used one synthetic English clip and the Parakeet v3 speech helper. These times exclude recording, loading models and pasting. [See the method and individual timings](docs/speed.md).
-
-## Smart cleanup
-
-Say “Can we move the meeting to Friday?” If your speech engine gets it right, Dictate can paste that sentence straight away, even with **Balanced (2B)** selected.
-
-Your speech engine always goes first. In **Clean Up**, Dictate checks transcripts of up to eight words for capitalization, punctuation and common filler words at the start. If the text passes, Dictate skips the editing model for that clip. Longer sentences and rougher drafts go to the editor you picked.
-
-Translation and styles like **Bullet Points** still use the editor. Choose **Raw** to skip editing altogether.
-
-## How much RAM do I need?
-
-On an **8 GB Mac**, I’d start with **Fast**. If you usually have a lot of apps open, turn off **LLM Cleanup** under **Advanced...** to use speech recognition alone. With **16 GB or more**, I’d start with **Balanced**.
-
-I measured peak memory on an M5 Max using the same short sentence.
-
-| Parakeet v3 on MLX | Peak memory |
-| --- | ---: |
-| Speech recognition alone | 2.6 GB |
-| With Fast cleanup | 4.1 GB |
-| With Balanced cleanup | 4.3 GB |
-
-These are [measurements from one Mac](docs/speed.md#memory). I haven’t tested the minimum RAM needed. macOS and your other apps need memory too. The speed test above used the Neural Engine helper.
-
-## Fast or Balanced?
-
-Open **Quality** to pick the model that edits your words. **Fast** uses the least memory of the built-in editors. **Balanced** uses a slightly larger model for everyday punctuation and grammar. Try **Quality (4B)** for more involved rewrites.
-
-**Writing Style** decides what comes out. Say “pick up the mic call Sam and send the notes” and the same model can give you either version.
-
-| Clean Up | Bullet Points |
-| --- | --- |
-| Pick up the mic, call Sam and send the notes. | • Pick up the mic<br>• Call Sam<br>• Send the notes |
-
-Choose **Professional** for a more formal rewrite, or **Raw** to skip editing entirely.
-
 ## Install
 
-You’ll need an Apple Silicon Mac (M1 or newer). Leave about 10 GB of disk space free for setup and model downloads. Choose one install method.
+You’ll need an **Apple Silicon Mac (M1 or newer)** and about **10 GB of free space** for setup and model downloads. If you have 8 GB of RAM, start with **Fast**. For 16 GB or more, try **Balanced**. [See memory measurements](#how-much-ram-do-i-need).
+
+Choose one install method. **Python** is the simplest way to get started if you already have Python installed. **Homebrew** also builds the speech helper for Apple’s Neural Engine.
 
 ### Python
 
@@ -83,7 +37,7 @@ brew install dictate
 dictate
 ```
 
-Both methods install published releases. For the code in this checkout, [install from source](CONTRIBUTING.md#run-the-source-version).
+Both methods install published releases. The [standalone Mac app](#your-first-dictation) is still a preview. To try changes on the main branch before the next release, [install from source](CONTRIBUTING.md#run-the-source-version).
 
 ## Your first dictation
 
@@ -136,6 +90,54 @@ Already know your way around? Choose **Skip for now** to use your current settin
 
 For a longer note, press <kbd>Space</kbd> while holding <kbd>Left Control</kbd>. You can let go of both keys. Tap <kbd>Left Control</kbd> again to finish.
 
+## How fast is it?
+
+“Can you move the meeting to Friday? I’ll bring my laptop and the microphone.”
+
+Dictate processed this **4.24-second** recording on an M5 Max.
+
+| What ran on the Mac | Median time |
+| --- | ---: |
+| Speech recognition alone | **40 ms** |
+| Speech recognition and Fast cleanup | **170 ms** |
+| Speech recognition and Balanced cleanup | **228 ms** |
+
+Ten runs per setting with models already loaded. I used one synthetic English clip and the Parakeet v3 speech helper. These times exclude recording, loading models and pasting. [See the method and individual timings](docs/speed.md).
+
+## Smart cleanup
+
+Say “Can we move the meeting to Friday?” If your speech engine gets it right, Dictate can paste that sentence straight away, even with **Balanced (2B)** selected.
+
+Your speech engine always goes first. In **Clean Up**, Dictate checks transcripts of up to eight words for capitalization, punctuation and common filler words at the start. If the text passes, Dictate skips the editing model for that clip. Longer sentences and rougher drafts go to the editor you picked.
+
+Translation and styles like **Bullet Points** still use the editor. Choose **Raw** to skip editing altogether.
+
+## How much RAM do I need?
+
+On an **8 GB Mac**, I’d start with **Fast**. If you usually have a lot of apps open, turn off **LLM Cleanup** under **Advanced...** to use speech recognition alone. With **16 GB or more**, I’d start with **Balanced**.
+
+I measured peak memory on an M5 Max using the same short sentence.
+
+| Parakeet v3 on MLX | Peak memory |
+| --- | ---: |
+| Speech recognition alone | 2.6 GB |
+| With Fast cleanup | 4.1 GB |
+| With Balanced cleanup | 4.3 GB |
+
+These are [measurements from one Mac](docs/speed.md#memory). I haven’t tested the minimum RAM needed. macOS and your other apps need memory too. The speed test above used the Neural Engine helper.
+
+## Fast or Balanced?
+
+Open **Quality** to pick the model that edits your words. **Fast** uses the least memory of the built-in editors. **Balanced** uses a slightly larger model for everyday punctuation and grammar. Try **Quality (4B)** for more involved rewrites.
+
+**Writing Style** decides what comes out. Say “pick up the mic call Sam and send the notes” and the same model can give you either version.
+
+| Clean Up | Bullet Points |
+| --- | --- |
+| Pick up the mic, call Sam and send the notes. | • Pick up the mic<br>• Call Sam<br>• Send the notes |
+
+Choose **Professional** for a more formal rewrite, or **Raw** to skip editing entirely.
+
 ## Speaking more than one language?
 
 Open **Advanced...** and choose **Input Language**. Leave it on **Auto-detect** if you switch languages. If you always speak English and use Whisper, choose **English**. On the [same short recording](docs/speed.md#input-language), Whisper took 121 ms with English selected and 212 ms with automatic detection. Parakeet already handles its supported languages automatically.
@@ -146,7 +148,11 @@ Open **Advanced...** and choose **Input Language**. Leave it on **Auto-detect** 
 
 You can hear when Dictate starts and stops recording without looking up at the menu bar. Click the waveform, open **Advanced...**, then choose **Sounds**.
 
-**Soft Pop** is the default. It plays more quietly when your Mac’s audio output is already active. Some apps keep the output active even when paused. If you barely want to notice it, try **Subtle Click**. For something more distinct, try **Marimba**. You can also choose **Chime**, **Warm Harmonic** or **Simple Beep**. Select a sound to hear the start tone. Choose **None** for silence.
+**Soft Pop** is the default. Pick a sound to hear it. Try **Subtle Click** for a lighter cue or **Marimba** for a more distinct one. You can also choose **Chime**, **Warm Harmonic**, **Simple Beep** or **None**.
+
+**Watching a video while you dictate?** In the [source version](CONTRIBUTING.md#run-the-source-version), Soft Pop plays about 10 dB quieter when your Mac’s audio output is active. Your video keeps its own volume. Some apps keep audio active while paused, so you may still hear the quieter cue.
+
+The source version also plays all cues through macOS and tries to match the default microphone’s existing audio buffer size. These changes are [unreleased](CHANGELOG.md#unreleased) and aren’t in 2.6.0.
 
 ## Use two Macs
 
@@ -184,6 +190,8 @@ Speech recognition and the built-in cleanup models run on your Mac. Dictate cont
 The clipboard is separate from processing. Universal Clipboard, clipboard managers and the app you paste into can have a copy. **Recent** stores entries in memory. **Clear Recent** clears that list only. To keep clipboard contents on one Mac, turn off Handoff and check your clipboard manager's sync settings.
 
 ## Troubleshooting
+
+**Playback skips when I press the shortcut.** Temporarily choose **Advanced...** then **Sounds** then **None**. Try the same video again, then restore your preferred sound. If the skip persists with cues off, try another microphone under **Input Device**. When reporting the issue, mention whether it happens on press, during speech or on release. You don’t need to share a recording.
 
 **A download stopped.** Check your connection and disk space. From 2.5.7 onward, select **Click to retry** in the waveform menu if it appears. If cleanup is unavailable, you can still dictate. Run `dictate doctor` to see which speech engine will load.
 

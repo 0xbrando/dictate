@@ -5,6 +5,12 @@ All notable changes to Dictate are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- Dictate plays recording cues through the native macOS audio player.
+- Soft Pop plays about 10 dB quieter when the default audio output is active. Dictate leaves the system volume alone.
+- When opening the default microphone, Dictate requests its current buffer size if it’s between 32 and 2,048 frames. Other microphones keep the configured block size.
+
 ## [2.6.0] - 2026-12-26
 
 - The standalone Mac preview checks permissions, shows model progress and lets you skip setup at any step.
