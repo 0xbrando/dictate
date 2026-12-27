@@ -417,3 +417,17 @@ class TestPlayToneExtended:
                 assert np.frombuffer(wav.readframes(3), "<i2").tolist() == [-32767, 0, 32767]
             native.play.assert_called_once()
             assert audio._tone_player is native
+
+    @pytest.mark.parametrize("active, gain", [(True, 0.32), (False, 1.0), (None, 1.0)])
+    def test_soft_pop_with_other_audio(self, active, gain):
+        import CoreAudio as ca
+        from dictate.config import ToneConfig
+        config = ToneConfig(style="soft_pop")
+        with patch.object(ca, "AudioObjectGetPropertyData") as read, patch("dictate.audio._play_cue") as play:
+            read.side_effect = [(0, 4, (163).to_bytes(4, "little")),
+                                (0, 4, int(bool(active)).to_bytes(4, "little")) if active is not None else (-1, 0, b"")]
+            play_tone(config, 880)
+            assert read.call_args.args[0] == 163
+            assert read.call_args.args[1].mSelector == ca.kAudioDevicePropertyDeviceIsRunningSomewhere
+            expected = _synth_soft_pop(880, config.volume, 16000)
+            np.testing.assert_allclose(play.call_args.args[0], expected * gain)

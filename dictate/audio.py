@@ -74,6 +74,28 @@ _tone_lock = threading.Lock()
 _tone_player = None
 
 
+def _device_property(default_device: int, selector: int) -> int:
+    import CoreAudio as ca
+
+    value = ca.kAudioObjectSystemObject
+    for key in (default_device, selector):
+        address = ca.AudioObjectPropertyAddress(key, ca.kAudioObjectPropertyScopeGlobal, 0)
+        status, size, data = ca.AudioObjectGetPropertyData(value, address, 0, b"", 4, None)
+        if status or size != 4:
+            raise ValueError("Unavailable audio property")
+        value = int.from_bytes(data, "little")
+    return value
+
+
+def _output_active() -> bool:
+    try:
+        import CoreAudio as ca
+        return bool(_device_property(ca.kAudioHardwarePropertyDefaultOutputDevice,
+                                     ca.kAudioDevicePropertyDeviceIsRunningSomewhere))
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        return False
+
+
 def _play_cue(tone: "NDArray", sample_rate: int) -> None:
     """Mix the cue through macOS without opening a PortAudio output stream."""
     import objc
@@ -121,7 +143,9 @@ def play_tone(
         if not _tone_lock.acquire(blocking=False):
             return  # another tone in progress — skip rather than queue
         try:
-            _play_cue(tone, sr)
+            # Check before creating our player. Adjust only the cue, never the output device.
+            softer = style == "soft_pop" and _output_active()
+            _play_cue(tone * 0.32 if softer else tone, sr)
         except Exception:
             logger.debug("Tone playback failed, skipping (cosmetic)")
         finally:
@@ -230,15 +254,7 @@ def _input_buffer(device: int | None) -> dict[str, int]:
             return {}
         import CoreAudio as ca
 
-        def read_uint32(object_id, selector):
-            address = ca.AudioObjectPropertyAddress(selector, ca.kAudioObjectPropertyScopeGlobal, 0)
-            status, size, data = ca.AudioObjectGetPropertyData(object_id, address, 0, b"", 4, None)
-            if status or size != 4:
-                raise ValueError("Unavailable audio property")
-            return int.from_bytes(data, "little")
-
-        mic = read_uint32(ca.kAudioObjectSystemObject, ca.kAudioHardwarePropertyDefaultInputDevice)
-        frames = read_uint32(mic, ca.kAudioDevicePropertyBufferFrameSize)
+        frames = _device_property(ca.kAudioHardwarePropertyDefaultInputDevice, ca.kAudioDevicePropertyBufferFrameSize)
         if 32 <= frames <= 2048:
             # PortAudio rounds the host buffer up to a multiple of the callback size.
             return {"blocksize": frames, "latency": 0}

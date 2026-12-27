@@ -146,7 +146,7 @@ Open **Advanced...** and choose **Input Language**. Leave it on **Auto-detect** 
 
 You can hear when Dictate starts and stops recording without looking up at the menu bar. Click the waveform, open **Advanced...**, then choose **Sounds**.
 
-**Soft Pop** is the default. If you barely want to notice it, try **Subtle Click**. For something more distinct, try **Marimba**. You can also choose **Chime**, **Warm Harmonic** or **Simple Beep**. Select a sound to hear the start tone. Choose **None** for silence.
+**Soft Pop** is the default. It plays more quietly when your Mac’s audio output is already active. Some apps keep the output active even when paused. If you barely want to notice it, try **Subtle Click**. For something more distinct, try **Marimba**. You can also choose **Chime**, **Warm Harmonic** or **Simple Beep**. Select a sound to hear the start tone. Choose **None** for silence.
 
 ## Use two Macs
 
