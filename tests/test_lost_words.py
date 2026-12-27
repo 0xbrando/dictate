@@ -357,3 +357,16 @@ def test_a_restart_does_not_hold_the_recording_for_ten_minutes(helper):
 
 def test_silence_is_still_silence(helper):
     assert helper('{"text": ""}').transcribe(CLIP, 16000) == ""
+
+
+@pytest.mark.parametrize("spoken, reply", [
+    ("please leave the package on the front porch", "Please leave the package on the."),
+    ("call me when it is ready tomorrow", "Call me when it is ready."),
+    ("um send the draft to alex by noon", "Send the draft to Alex."),
+    ("please verify every address once more", "Please verify every address once."),
+])
+def test_clean_up_cannot_discard_last_words(spoken, reply):
+    pipeline = _pipeline(**{"cleanup.return_value": reply})
+    pipeline._whisper.transcribe.return_value = spoken
+    assert pipeline.process(CLIP) == spoken
+    assert pipeline.last_cleanup_failed

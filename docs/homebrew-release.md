@@ -53,6 +53,12 @@ Build from a clean checkout of the reviewed tag. Keep the signing key in Keychai
 6. Test the downloaded image on a clean Mac. Confirm that Gatekeeper accepts the app without an override.
 7. Publish the verified image and its SHA-256 checksum together. Use that checksum when testing a Homebrew cask.
 
+### Verify permission continuity
+
+Keep one active copy when testing. Rebuilding an ad hoc preview can change its identity even when the bundle ID is unchanged. Use **Open Settings** beside **Accessibility** to check the running copy.
+
+For a signed update, compare the [designated requirements](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/) of both builds with `codesign -d -r- /path/to/Dictate.app`. Grant Microphone and Accessibility to the first version on the test Mac, then update in place using the same signing team and bundle ID. Confirm the shortcut, dictation and paste still work without a second prompt.
+
 ### Updating Mac dependencies
 
 Review the changes to the pinned versions and hashes in `scripts/mac/` before building. Generate the runtime lock on Apple Silicon from the project dependencies. The build lock covers setuptools and wheel in a separate environment.

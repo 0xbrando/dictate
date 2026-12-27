@@ -7,9 +7,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
-- Dictate plays recording cues through the native macOS audio player.
-- Soft Pop plays about 10 dB quieter when the default audio output is active. Dictate leaves the system volume alone.
-- When opening the default microphone, Dictate requests its current buffer size if it’s between 32 and 2,048 frames. Other microphones keep the configured block size.
+- **Smart Mic** is optional. Approve your wired microphones in priority order and optionally add the built-in mic as a backup. Dictate checks the device before each recording and skips the built-in mic when the laptop lid is closed.
+- Dictate reads the selected mic’s buffer size and supports native capture rates before converting speech locally. A disconnected mic no longer causes an automatic switch to a Bluetooth headset.
+- Dictate drains pending audio when you release the shortcut. **Finish Last Word (+200 ms)** optionally includes up to 200 ms of additional speech. Text cleanup keeps the original if the edit cuts off the ending.
+- Recording cues use the native macOS player. Soft Pop plays about 10 dB quieter during active playback. Bluetooth outputs skip cues and sound previews. The system volume stays unchanged.
+- After a returning user restores microphone and shortcut permissions, Dictate resumes setup with the saved model.
 
 ## [2.6.0] - 2026-12-26
 

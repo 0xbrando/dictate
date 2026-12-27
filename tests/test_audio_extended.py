@@ -407,7 +407,8 @@ class TestPlayToneExtended:
         import io
         import wave
         from dictate import audio
-        with patch("AVFoundation.AVAudioPlayer") as player, patch.object(audio, "_tone_player", None):
+        with patch("AVFoundation.AVAudioPlayer") as player, patch.object(audio, "_tone_player", None), \
+                patch.object(audio, "_bluetooth_output", return_value=False):
             initialize = player.alloc.return_value.initWithData_error_
             native = MagicMock()
             initialize.return_value = (native, None)

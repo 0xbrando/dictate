@@ -15,7 +15,7 @@ import numpy as np
 import rumps
 
 from dictate.api_http import local_endpoint
-from dictate.audio import AudioCapture, list_input_devices, play_tone
+from dictate.audio import FINISH_WORD_S, AudioCapture, bluetooth_input, list_input_devices, play_tone
 from dictate.config import (
     Config,
     OutputMode,
@@ -28,7 +28,7 @@ from dictate.model_download import download_model, is_download_in_progress
 from collections import deque
 from pathlib import Path
 
-from dictate import popups
+from dictate import popups, smart_mic
 from dictate.icons import cleanup_temp_files, generate_reactive_icon, get_icon_path
 from dictate.output import PastePermissionError, create_output_handler
 from dictate.presets import (
@@ -95,6 +95,7 @@ class DictateMenuBarApp(rumps.App):
         self._startup_pending = False
         self._welcome = None
         self._shortcut_issue = ""
+        self._repairing_permissions = False
         self._next_shortcut_check = 0.0
         self._welcome_id = 0
         self._practice_id = 0
@@ -121,6 +122,12 @@ class DictateMenuBarApp(rumps.App):
         self._download_progress: dict[str, float] = {}
         self._reload_in_progress = False
         self._last_device_check: float = 0.0
+        self._mic_lock = threading.RLock()
+        self._inventory = smart_mic.Inventory()
+        self._inventory.remember_devices()
+        self._smart_inputs: list[smart_mic.Mic] = []
+        self._smart_choice: smart_mic.Mic | None = None
+        self._refresh_smart_mic()
         self._known_device_ids: set[int] = {d.index for d in list_input_devices()}
         self._setup_status = "Getting ready..."
         self._status_item = rumps.MenuItem("◐ Getting ready...", callback=self._on_status_click)
@@ -200,14 +207,31 @@ class DictateMenuBarApp(rumps.App):
     def _post_ui(self, *msg: str) -> None:
         self._ui_queue.put(msg)
 
+    def _refresh_smart_mic(self) -> bool:
+        # The shortcut runs on a worker. Never refresh PortAudio while using it.
+        with self._mic_lock:
+            if self._prefs.smart_mic is not True or self._is_recording or (
+                self._audio is not None and self._audio.is_recording
+            ):
+                return False
+            inputs = self._inventory.scan()
+            choice = smart_mic.choose(inputs, self._prefs.approved_mics)
+            changed = inputs != self._smart_inputs or choice != self._smart_choice
+            self._smart_inputs, self._smart_choice = inputs, choice
+            return changed
+
     def _check_device_changes(self) -> None:
         """Detect audio device hot-plug/unplug and rebuild menu."""
+        smart_changed = self._refresh_smart_mic()
+        if (smart_changed and self._smart_choice and self._pipeline and not self._paused
+                and "No approved mic" in self._status_item.title):
+            self._post_ui("status", self._ready_status(self._pipeline))
         try:
             current_ids = {d.index for d in list_input_devices()}
         except Exception:
             logger.debug("Device enumeration failed, skipping check", exc_info=True)
             return
-        if current_ids == self._known_device_ids:
+        if current_ids == self._known_device_ids and not smart_changed:
             return
         added = current_ids - self._known_device_ids
         removed = self._known_device_ids - current_ids
@@ -239,6 +263,10 @@ class DictateMenuBarApp(rumps.App):
         advanced_menu.add(None)
         advanced_menu.add(_with_icon(self._build_stt_menu(), "waveform"))
         advanced_menu.add(_with_icon(self._build_ptt_key_menu(), "keyboard"))
+        finish = rumps.MenuItem(f"Finish Last Word (+{round(1000 * FINISH_WORD_S)} ms)",
+                                callback=self._on_finish_word_toggle)
+        finish.state = self._prefs.finish_word
+        advanced_menu.add(_with_icon(finish, "timer"))
         advanced_menu.add(_with_icon(self._build_sound_menu(), "speaker.wave.2"))
         advanced_menu.add(None)
         advanced_menu.add(_with_icon(self._build_input_lang_menu(), "globe"))
@@ -314,6 +342,18 @@ class DictateMenuBarApp(rumps.App):
 
     def _build_mic_menu(self) -> rumps.MenuItem:
         mic_menu = rumps.MenuItem("Input Device")
+        enabled = self._prefs.smart_mic is True
+        toggle = rumps.MenuItem("Smart Mic", callback=self._on_smart_toggle)
+        toggle.state = enabled
+        mic_menu.add(toggle)
+        if enabled:
+            label = (f"Using {self._smart_choice.name}" if self._smart_choice
+                     else "No approved mic available")
+            mic_menu.add(rumps.MenuItem(label))
+            mic_menu.add(self._approved_menu())
+        mic_menu.add(None)
+        if enabled:
+            mic_menu.add(rumps.MenuItem("Choose a manual input to turn off Smart Mic"))
         devices = list_input_devices()
         default_device = next((dev for dev in devices if dev.is_default), None)
         default_label = "Follow System Default"
@@ -321,16 +361,16 @@ class DictateMenuBarApp(rumps.App):
             default_label += f" ([{default_device.index}] {default_device.name})"
 
         default_item = rumps.MenuItem(default_label, callback=self._on_mic_select)
-        default_item.state = self._prefs.device_id is None
+        default_item.state = not enabled and self._prefs.device_id is None and not self._prefs.device_name
         default_item._device_index = None  # type: ignore[attr-defined]
         mic_menu.add(default_item)
-        if self._prefs.device_id is None and self._prefs.device_name:
+        if not enabled and self._prefs.device_id is None and self._prefs.device_name:
             mic_menu.add(rumps.MenuItem(f"{self._prefs.device_name} (not connected)"))
         if devices:
             mic_menu.add(None)
 
         for dev in devices:
-            is_selected = dev.index == self._prefs.device_id
+            is_selected = not enabled and dev.index == self._prefs.device_id
             title = f"[{dev.index}] {dev.name}"
             if dev.is_default:
                 title += " (macOS default)"
@@ -339,6 +379,44 @@ class DictateMenuBarApp(rumps.App):
             item._device_index = dev.index  # type: ignore[attr-defined]
             mic_menu.add(item)
         return mic_menu
+
+    def _approved_menu(self) -> rumps.MenuItem:
+        menu = rumps.MenuItem("Approved Microphones")
+        menu.add(rumps.MenuItem("External mics in approval order, then built-in"))
+        menu.add(None)
+        approved = self._prefs.approved_mics
+        connected = {mic.key: mic.name for mic in self._smart_inputs}
+        for key, name in (approved | connected).items():
+            title = name if key in connected else f"{name} (disconnected)"
+            item = rumps.MenuItem(title, callback=self._on_approval)
+            item.state = key in approved
+            item._mic_key = key
+            menu.add(item)
+        if not approved and not connected:
+            menu.add(rumps.MenuItem("Connect a microphone to approve it"))
+        return menu
+
+    def _on_smart_toggle(self, _sender: rumps.MenuItem) -> None:
+        with self._mic_lock:
+            self._prefs.smart_mic = not self._prefs.smart_mic
+            self._refresh_smart_mic()
+            self._prefs.save()
+        self._build_menu()
+
+    def _on_approval(self, sender: rumps.MenuItem) -> None:
+        with self._mic_lock:
+            key = sender._mic_key
+            approved = self._prefs.approved_mics
+            if key in approved:
+                del approved[key]
+            else:
+                mic = next((m for m in self._smart_inputs if m.key == key), None)
+                if mic is None:
+                    return
+                approved[key] = mic.name
+            self._prefs.save()
+            self._refresh_smart_mic()
+        self._build_menu()
 
     def _build_ptt_key_menu(self) -> rumps.MenuItem:
         ptt_menu = rumps.MenuItem("Push-to-Talk Key")
@@ -667,15 +745,16 @@ class DictateMenuBarApp(rumps.App):
         self._select_microphone(sender._device_index)  # type: ignore[attr-defined]
 
     def _select_microphone(self, idx: int | None) -> None:
-        self._prefs.select_device(idx)
-        self._prefs.save()
-        self._apply_prefs()
+        with self._mic_lock:
+            self._prefs.select_device(idx)
+            self._prefs.save()
+            self._apply_prefs()
         self._build_menu()
 
     def _confirm_microphone(self) -> None:
         """Ask once about a microphone saved before 2.5.6, when only its number was kept."""
         idx = self._prefs.device_id
-        if idx is None or self._prefs.device_name:
+        if self._prefs.smart_mic is True or idx is None or self._prefs.device_name:
             return
         name = next((dev.name for dev in list_input_devices() if dev.index == idx), None)
         if name is None:
@@ -901,6 +980,11 @@ class DictateMenuBarApp(rumps.App):
         self._prefs.save()
         self._apply_prefs()
         self._build_menu()
+
+    def _on_finish_word_toggle(self, sender: rumps.MenuItem) -> None:
+        self._prefs.finish_word = not self._prefs.finish_word
+        sender.state = self._prefs.finish_word
+        self._prefs.save()
 
     def _on_login_toggle(self, _sender: rumps.MenuItem) -> None:
         enabled = not self._is_launch_at_login()
@@ -1147,7 +1231,7 @@ class DictateMenuBarApp(rumps.App):
 
     def _check_shortcut(self) -> None:
         from dictate.output import _accessibility_trusted
-        from dictate.welcome import mic_allowed
+        from dictate.welcome import COMPLETED, mic_allowed
 
         now = time.monotonic()
         if now < self._next_shortcut_check or self._stop_event.is_set():
@@ -1156,8 +1240,10 @@ class DictateMenuBarApp(rumps.App):
         previous = self._shortcut_issue
         listener = getattr(self, "_listener", None)
         if not mic_allowed():
+            self._repairing_permissions = True
             issue = "Allow Microphone · Open setup"
         elif not _accessibility_trusted():
+            self._repairing_permissions = True
             issue = "Allow Accessibility · Open setup"
         elif listener is not None and listener.is_alive() and not listener.enabled():
             issue = "Shortcut unavailable · Open setup"
@@ -1176,6 +1262,12 @@ class DictateMenuBarApp(rumps.App):
             self._start_keyboard_listener()
         else:
             issue = ""
+            # A returning user restoring access already chose a model. Closing
+            # step one resumes pending startup via Welcome.windowWillClose_.
+            if self._repairing_permissions and not self._is_recording and not self._ptt_held:
+                self._repairing_permissions = False
+                if self._welcome is not None and self._welcome.step == 1 and COMPLETED.exists():
+                    self._welcome.window.close()
         if issue != previous:
             self._shortcut_issue = issue
             logger.info("Shortcut: %s", issue or "listening")
@@ -1222,7 +1314,7 @@ class DictateMenuBarApp(rumps.App):
                 self._last_ptt_release = now
                 self._ptt_held = False
                 if not self._recording_locked:
-                    self._stop_recording()
+                    self._stop_recording(key_release=True)
 
         self._listener = ShortcutListener(on_press=on_press, on_release=on_release)
         self._listener.start()
@@ -1247,7 +1339,28 @@ class DictateMenuBarApp(rumps.App):
             if not mic_allowed():
                 return
         try:
-            self._audio.start()
+            with self._mic_lock:
+                if self._prefs.smart_mic is True:
+                    if self._refresh_smart_mic():
+                        self._post_ui("rebuild_menu")
+                    if self._smart_choice is None:
+                        self._post_ui("status", "No approved mic · Choose Input Device")
+                        return
+                    self._audio.start(mic=self._smart_choice)
+                else:
+                    # A headset can renumber a separate USB mic without changing the set of indexes.
+                    if self._prefs.device_name:
+                        self._prefs.refresh_microphone()
+                        if self._config.audio.device_id != self._prefs.device_id:
+                            self._config.audio.device_id = self._prefs.device_id
+                            self._post_ui("rebuild_menu")
+                        if self._prefs.device_id is None and bluetooth_input():
+                            self._post_ui("status", "Mic disconnected · Choose Input Device")
+                            return
+                    self._audio.start()
+        except smart_mic.RouteChanged:
+            self._post_ui("status", "Mic changed · Press again")
+            return
         except Exception:
             logger.exception("Failed to start recording")
             self._post_ui("status", "Mic error — check connection")
@@ -1266,10 +1379,12 @@ class DictateMenuBarApp(rumps.App):
         except Exception:
             logger.warning("Start tone failed, continuing without sound")
 
-    def _stop_recording(self) -> None:
+    def _stop_recording(self, *, key_release: bool = False) -> None:
         if self._audio is None or not self._audio.is_recording:
             return
-        duration = self._audio.stop()
+        finish = (key_release and self._prefs.finish_word is True
+                  and self._audio.recording_duration >= self._config.min_hold_to_process_s)
+        duration = self._audio.stop(finish_word=finish)
         self._is_recording = False
         self._post_ui("icon", "idle")
 

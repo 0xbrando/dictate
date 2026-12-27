@@ -867,10 +867,15 @@ def _keeps_the_words(spoken: str, cleaned: str) -> bool:
     """
     if re.search("[?？]", spoken) and not re.search("[?？]", cleaned):
         return False  # An answer can reuse most words of the question.
-    before, after = (
-        Counter(w for w in _WORDS.findall(re.sub("['’]", "", text.lower())) if w not in _FILLERS)
+    original, edited = (
+        [w for w in _WORDS.findall(re.sub("['’]", "", text.lower())) if w not in _FILLERS]
         for text in (spoken, cleaned)
     )
+    # An otherwise exact prefix is a truncated dictation even when the
+    # missing ending fits the allowance for spelling and number changes.
+    if 0 < len(edited) < len(original) and original[:len(edited)] == edited:
+        return False
+    before, after = Counter(original), Counter(edited)
     allowed = max(2, 0.4 * before.total())
     return (before - after).total() <= allowed and (after - before).total() <= allowed
 

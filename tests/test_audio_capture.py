@@ -209,8 +209,9 @@ class TestAudioCaptureStream:
         assert capture._recording is False
         assert capture._stream is None
 
+    @patch("dictate.audio.bluetooth_input", return_value=False)
     @patch("dictate.audio.sd")
-    def test_start_stream_device_fallback_to_default(self, mock_sd, capture):
+    def test_start_stream_device_fallback_to_default(self, mock_sd, _bluetooth, capture):
         """When a specific device fails, should fall back to system default."""
         import sounddevice as sd
 
@@ -231,8 +232,9 @@ class TestAudioCaptureStream:
         # Should have tried twice: once with device=5, once with device=None
         assert mock_sd.InputStream.call_count == 2
 
+    @patch("dictate.audio.bluetooth_input", return_value=False)
     @patch("dictate.audio.sd")
-    def test_start_stream_fallback_also_fails(self, mock_sd, capture):
+    def test_start_stream_fallback_also_fails(self, mock_sd, _bluetooth, capture):
         """When both specific device and default fail, should raise."""
         import sounddevice as sd
 
@@ -298,6 +300,7 @@ class TestAudioCallback:
 
         with patch.object(capture, "_process_audio_block") as mock_process:
             capture._audio_callback(indata, 2, {}, MagicMock(input_overflow=False, input_underflow=False, priming_output=False))
+            capture._handle_packet(*capture._packets.get_nowait())
             call_args = mock_process.call_args[0][0]
             np.testing.assert_array_almost_equal(call_args, [0.1, 0.3])
 
@@ -488,6 +491,7 @@ class TestAudioCallbackFlags:
 
         # Should not raise
         capture._audio_callback(indata, 100, {}, status)
+        capture._handle_packet(*capture._packets.get_nowait())
 
     def test_callback_with_input_underflow(self, capture):
         """Input underflow should log warning but not crash."""
@@ -500,6 +504,7 @@ class TestAudioCallbackFlags:
         status.__bool__ = lambda self: True
 
         capture._audio_callback(indata, 100, {}, status)
+        capture._handle_packet(*capture._packets.get_nowait())
 
     def test_callback_with_priming_output(self, capture):
         """Priming output should log debug but not crash."""
@@ -512,6 +517,7 @@ class TestAudioCallbackFlags:
         status.__bool__ = lambda self: True
 
         capture._audio_callback(indata, 100, {}, status)
+        capture._handle_packet(*capture._packets.get_nowait())
 
 @pytest.mark.parametrize("frames", [128, 512, 1024])
 def test_match_default_mic_buffer(capture, frames):
@@ -530,7 +536,7 @@ def test_match_default_mic_buffer(capture, frames):
 def test_distinct_mic_or_failed_lookup_uses_configured_buffer():
     import CoreAudio
     from dictate.audio import _input_buffer
-    with patch("dictate.audio.sd.default.device", [15, 7]), patch.object(CoreAudio, "AudioObjectGetPropertyData") as read:
+    with patch("dictate.audio.sd.default.device", [15, 7]), patch("dictate.audio.sd.query_devices", return_value={"name": ""}), patch.object(CoreAudio, "AudioObjectGetPropertyData") as read:
         assert _input_buffer(12) == {}
         read.assert_not_called()
         read.return_value = (-1, 0, b"")
