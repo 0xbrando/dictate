@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 import logging
 import threading
 import time
+import wave
 from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
@@ -69,6 +71,24 @@ def get_device_name(device_id: int | None) -> str:
 
 
 _tone_lock = threading.Lock()
+_tone_player = None
+
+
+def _play_cue(tone: "NDArray", sample_rate: int) -> None:
+    """Mix the cue through macOS without opening a PortAudio output stream."""
+    import objc
+    from AVFoundation import AVAudioPlayer
+    from Foundation import NSData
+
+    global _tone_player
+    with objc.autorelease_pool(), io.BytesIO() as buf:
+        with wave.open(buf, "wb") as wav:
+            wav.setparams((1, 2, sample_rate, 0, "NONE", "NONE"))
+            wav.writeframes((np.clip(tone, -1, 1) * INT16_MAX).astype("<i2").tobytes())
+        data = NSData.dataWithBytes_length_(buf.getvalue(), buf.tell())
+        player, _ = AVAudioPlayer.alloc().initWithData_error_(data, None)
+        if player and player.play():
+            _tone_player = player  # Keep the asynchronous player alive through the cue.
 
 
 def play_tone(
@@ -101,14 +121,9 @@ def play_tone(
         if not _tone_lock.acquire(blocking=False):
             return  # another tone in progress — skip rather than queue
         try:
-            sd.stop()
-            sd.play(tone.astype(np.float32), sr, blocking=False)
+            _play_cue(tone, sr)
         except Exception:
             logger.debug("Tone playback failed, skipping (cosmetic)")
-            try:
-                sd.stop()
-            except Exception:
-                pass
         finally:
             _tone_lock.release()
 

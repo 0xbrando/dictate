@@ -1246,9 +1246,6 @@ class DictateMenuBarApp(rumps.App):
             from dictate.welcome import mic_allowed
             if not mic_allowed():
                 return
-        # Start the input stream FIRST — the tone is cosmetic, recording is essential.
-        # Opening OutputStream before InputStream can poison PortAudio state on some
-        # macOS audio configurations (PortAudio -9986), making the mic unusable.
         try:
             self._audio.start()
         except Exception:
@@ -1272,15 +1269,6 @@ class DictateMenuBarApp(rumps.App):
     def _stop_recording(self) -> None:
         if self._audio is None or not self._audio.is_recording:
             return
-        # Kill any in-flight start tone before closing the InputStream.
-        # An active OutputStream outliving the InputStream can corrupt PortAudio.
-        from dictate.audio import _tone_lock
-        import sounddevice as sd
-        with _tone_lock:
-            try:
-                sd.stop()
-            except Exception:
-                pass
         duration = self._audio.stop()
         self._is_recording = False
         self._post_ui("icon", "idle")
