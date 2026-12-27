@@ -175,8 +175,9 @@ class TestAudioCaptureStartStop:
 class TestAudioCaptureStream:
     """Tests for stream management."""
 
+    @patch("dictate.audio._input_buffer", return_value={})
     @patch("dictate.audio.sd")
-    def test_start_stream_creates_input_stream(self, mock_sd, capture):
+    def test_start_stream_creates_input_stream(self, mock_sd, _buffer, capture):
         mock_stream = MagicMock()
         mock_sd.InputStream.return_value = mock_stream
 
@@ -511,3 +512,26 @@ class TestAudioCallbackFlags:
         status.__bool__ = lambda self: True
 
         capture._audio_callback(indata, 100, {}, status)
+
+@pytest.mark.parametrize("frames", [128, 512, 1024])
+def test_match_default_mic_buffer(capture, frames):
+    import CoreAudio
+    with patch("dictate.audio.sd") as sd, patch.object(CoreAudio, "AudioObjectGetPropertyData") as read:
+        sd.default.device = [15, 7]
+        read.side_effect = [(0, 4, n.to_bytes(4, "little")) for n in (172, frames)]
+        capture._audio_config.device_id = 15
+        capture._start_stream()
+        options = sd.InputStream.call_args.kwargs
+        assert options["blocksize"] == frames and options["latency"] == 0
+        assert options["samplerate"] == 16000
+        assert read.call_args.args[0] == 172
+
+
+def test_distinct_mic_or_failed_lookup_uses_configured_buffer():
+    import CoreAudio
+    from dictate.audio import _input_buffer
+    with patch("dictate.audio.sd.default.device", [15, 7]), patch.object(CoreAudio, "AudioObjectGetPropertyData") as read:
+        assert _input_buffer(12) == {}
+        read.assert_not_called()
+        read.return_value = (-1, 0, b"")
+        assert _input_buffer(None) == {}

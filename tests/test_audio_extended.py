@@ -382,89 +382,52 @@ class TestToneSynthesizersExtended:
 
 
 class TestPlayToneExtended:
-    """Extended tests for play_tone function."""
+    @pytest.fixture(autouse=True)
+    def inline(self):
+        with patch("dictate.audio.threading.Thread") as thread:
+            thread.side_effect = lambda *, target, daemon: MagicMock(start=target)
+            yield
 
-    @patch("dictate.audio.sd")
-    def test_play_tone_with_disabled_config(self, mock_sd):
-        """Test play_tone returns early when config.enabled is False."""
+    @pytest.mark.parametrize("style", ["soft_pop", "chime", "warm", "click", "marimba", "simple", "unknown"])
+    def test_local_cue_never_opens_portaudio_output(self, style):
         from dictate.config import ToneConfig
+        with patch("dictate.audio.sd") as sd, patch("dictate.audio._play_cue") as cue:
+            play_tone(ToneConfig(style=style), 440)
+            samples, rate = cue.call_args.args
+            assert rate == 16000 and np.any(samples)
+            assert not sd.mock_calls
 
-        config = ToneConfig(enabled=False)
-        play_tone(config, 880)
-
-        # Should not call sd.play when disabled
-        mock_sd.play.assert_not_called()
-
-    @patch("dictate.audio.sd")
-    def test_play_tone_with_soft_pop_style(self, mock_sd):
-        """Test play_tone with soft_pop style."""
+    def test_disabled(self):
         from dictate.config import ToneConfig
+        with patch("dictate.audio._play_cue") as cue:
+            play_tone(ToneConfig(enabled=False), 880)
+            cue.assert_not_called()
 
-        config = ToneConfig(enabled=True, style="soft_pop", volume=0.15)
-        play_tone(config, 880, sample_rate=16_000)
+    def test_native_player_receives_valid_pcm(self):
+        import io
+        import wave
+        from dictate import audio
+        with patch("AVFoundation.AVAudioPlayer") as player, patch.object(audio, "_tone_player", None):
+            initialize = player.alloc.return_value.initWithData_error_
+            native = MagicMock()
+            initialize.return_value = (native, None)
+            audio._play_cue(np.array([-2., 0., 2.]), 16000)
+            with wave.open(io.BytesIO(bytes(initialize.call_args.args[0]))) as wav:
+                assert (wav.getframerate(), wav.getsampwidth(), wav.getnchannels()) == (16000, 2, 1)
+                assert np.frombuffer(wav.readframes(3), "<i2").tolist() == [-32767, 0, 32767]
+            native.play.assert_called_once()
+            assert audio._tone_player is native
 
-        # Should call sd.play with float32 array at the passed sample rate
-        mock_sd.play.assert_called_once()
-        args = mock_sd.play.call_args
-        assert args[0][1] == 16_000  # uses passed sample_rate
-        assert args[1]["blocking"] is False
-
-    @patch("dictate.audio.sd")
-    def test_play_tone_with_chime_style(self, mock_sd):
-        """Test play_tone with chime style."""
+    @pytest.mark.parametrize("active, gain", [(True, 0.32), (False, 1.0), (None, 1.0)])
+    def test_soft_pop_with_other_audio(self, active, gain):
+        import CoreAudio as ca
         from dictate.config import ToneConfig
-        
-        config = ToneConfig(enabled=True, style="chime", volume=0.15)
-        play_tone(config, 880)
-        
-        mock_sd.play.assert_called_once()
-
-    @patch("dictate.audio.sd")
-    def test_play_tone_with_warm_style(self, mock_sd):
-        """Test play_tone with warm style."""
-        from dictate.config import ToneConfig
-        
-        config = ToneConfig(enabled=True, style="warm", volume=0.15)
-        play_tone(config, 880)
-        
-        mock_sd.play.assert_called_once()
-
-    @patch("dictate.audio.sd")
-    def test_play_tone_with_click_style(self, mock_sd):
-        """Test play_tone with click style."""
-        from dictate.config import ToneConfig
-        
-        config = ToneConfig(enabled=True, style="click", volume=0.15)
-        play_tone(config, 880)
-        
-        mock_sd.play.assert_called_once()
-
-    @patch("dictate.audio.sd")
-    def test_play_tone_with_marimba_style(self, mock_sd):
-        """Test play_tone with marimba style."""
-        from dictate.config import ToneConfig
-        
-        config = ToneConfig(enabled=True, style="marimba", volume=0.15)
-        play_tone(config, 880)
-        
-        mock_sd.play.assert_called_once()
-
-    @patch("dictate.audio.sd")
-    def test_play_tone_with_unknown_style_defaults_to_simple(self, mock_sd):
-        """Test play_tone with unknown style defaults to simple."""
-        from dictate.config import ToneConfig
-        
-        config = ToneConfig(enabled=True, style="unknown", volume=0.15)
-        play_tone(config, 880)
-        
-        mock_sd.play.assert_called_once()
-
-    @patch("dictate.audio.sd")
-    def test_play_tone_passes_frequency(self, mock_sd):
-        """Test play_tone uses the provided frequency."""
-        from dictate.config import ToneConfig
-        
-        config = ToneConfig(enabled=True, style="simple", volume=0.15)
-        play_tone(config, 440)  # Different frequency
-        
-        mock_sd.play.assert_called_once()
+        config = ToneConfig(style="soft_pop")
+        with patch.object(ca, "AudioObjectGetPropertyData") as read, patch("dictate.audio._play_cue") as play:
+            read.side_effect = [(0, 4, (163).to_bytes(4, "little")),
+                                (0, 4, int(bool(active)).to_bytes(4, "little")) if active is not None else (-1, 0, b"")]
+            play_tone(config, 880)
+            assert read.call_args.args[0] == 163
+            assert read.call_args.args[1].mSelector == ca.kAudioDevicePropertyDeviceIsRunningSomewhere
+            expected = _synth_soft_pop(880, config.volume, 16000)
+            np.testing.assert_allclose(play.call_args.args[0], expected * gain)

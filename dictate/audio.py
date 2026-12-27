@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 import logging
 import threading
 import time
+import wave
 from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
@@ -69,6 +71,46 @@ def get_device_name(device_id: int | None) -> str:
 
 
 _tone_lock = threading.Lock()
+_tone_player = None
+
+
+def _device_property(default_device: int, selector: int) -> int:
+    import CoreAudio as ca
+
+    value = ca.kAudioObjectSystemObject
+    for key in (default_device, selector):
+        address = ca.AudioObjectPropertyAddress(key, ca.kAudioObjectPropertyScopeGlobal, 0)
+        status, size, data = ca.AudioObjectGetPropertyData(value, address, 0, b"", 4, None)
+        if status or size != 4:
+            raise ValueError("Unavailable audio property")
+        value = int.from_bytes(data, "little")
+    return value
+
+
+def _output_active() -> bool:
+    try:
+        import CoreAudio as ca
+        return bool(_device_property(ca.kAudioHardwarePropertyDefaultOutputDevice,
+                                     ca.kAudioDevicePropertyDeviceIsRunningSomewhere))
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        return False
+
+
+def _play_cue(tone: "NDArray", sample_rate: int) -> None:
+    """Mix the cue through macOS without opening a PortAudio output stream."""
+    import objc
+    from AVFoundation import AVAudioPlayer
+    from Foundation import NSData
+
+    global _tone_player
+    with objc.autorelease_pool(), io.BytesIO() as buf:
+        with wave.open(buf, "wb") as wav:
+            wav.setparams((1, 2, sample_rate, 0, "NONE", "NONE"))
+            wav.writeframes((np.clip(tone, -1, 1) * INT16_MAX).astype("<i2").tobytes())
+        data = NSData.dataWithBytes_length_(buf.getvalue(), buf.tell())
+        player, _ = AVAudioPlayer.alloc().initWithData_error_(data, None)
+        if player and player.play():
+            _tone_player = player  # Keep the asynchronous player alive through the cue.
 
 
 def play_tone(
@@ -101,14 +143,11 @@ def play_tone(
         if not _tone_lock.acquire(blocking=False):
             return  # another tone in progress — skip rather than queue
         try:
-            sd.stop()
-            sd.play(tone.astype(np.float32), sr, blocking=False)
+            # Check before creating our player. Adjust only the cue, never the output device.
+            softer = style == "soft_pop" and _output_active()
+            _play_cue(tone * 0.32 if softer else tone, sr)
         except Exception:
             logger.debug("Tone playback failed, skipping (cosmetic)")
-            try:
-                sd.stop()
-            except Exception:
-                pass
         finally:
             _tone_lock.release()
 
@@ -208,6 +247,22 @@ class VADState:
         self.current_chunk = []
 
 
+def _input_buffer(device: int | None) -> dict[str, int]:
+    """Match the default mic's current Core Audio buffer on each open."""
+    try:
+        if device is not None and device != sd.default.device[0]:
+            return {}
+        import CoreAudio as ca
+
+        frames = _device_property(ca.kAudioHardwarePropertyDefaultInputDevice, ca.kAudioDevicePropertyBufferFrameSize)
+        if 32 <= frames <= 2048:
+            # PortAudio rounds the host buffer up to a multiple of the callback size.
+            return {"blocksize": frames, "latency": 0}
+    except (ImportError, AttributeError, TypeError, ValueError, OSError, sd.PortAudioError):
+        logger.debug("Could not read the mic buffer, using configured block size")
+    return {}
+
+
 class AudioCapture:
     def __init__(
         self,
@@ -275,32 +330,32 @@ class AudioCapture:
         self._finalize_chunk(force=True)
         return duration
 
+    def _open_input(self, device: int | None) -> None:
+        options = _input_buffer(device) or {"blocksize": self._audio_config.block_size}
+        stream = sd.InputStream(
+            samplerate=self._audio_config.sample_rate,
+            channels=self._audio_config.channels,
+            dtype="float32",
+            device=device,
+            callback=self._audio_callback,
+            **options,
+        )
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        self._stream = stream
+
     def _start_stream(self) -> None:
         device = self._audio_config.device_id
         try:
-            self._stream = sd.InputStream(
-                samplerate=self._audio_config.sample_rate,
-                channels=self._audio_config.channels,
-                dtype="float32",
-                blocksize=self._audio_config.block_size,
-                device=device,
-                callback=self._audio_callback,
-            )
-            self._stream.start()
-        except (sd.PortAudioError, Exception) as e:
-            # If a specific device was selected, try system default before giving up
+            self._open_input(device)
+        except Exception as e:
             if device is not None:
                 logger.warning("Device %s failed (%s), falling back to system default", device, e)
                 try:
-                    self._stream = sd.InputStream(
-                        samplerate=self._audio_config.sample_rate,
-                        channels=self._audio_config.channels,
-                        dtype="float32",
-                        blocksize=self._audio_config.block_size,
-                        device=None,
-                        callback=self._audio_callback,
-                    )
-                    self._stream.start()
+                    self._open_input(None)
                     return
                 except Exception as fallback_err:
                     logger.error("System default device also failed: %s", fallback_err)
