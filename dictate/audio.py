@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import io
 import logging
+import math
+import queue
+import struct
 import threading
 import time
 import wave
@@ -11,6 +14,9 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 import sounddevice as sd
+from scipy.signal import resample_poly
+
+from dictate import smart_mic
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -28,6 +34,10 @@ RMS_EPSILON = 1e-12
 AUDIO_CLIP_MIN = -1.0
 AUDIO_CLIP_MAX = 1.0
 FIRST_CHANNEL_INDEX = 0
+# A stalled driver must not hold up the shortcut listener indefinitely.
+RELEASE_DRAIN_TIMEOUT_S = 0.18
+FINISH_WORD_S = 0.20
+FINISH_WORD_TIMEOUT_S = 0.25
 
 
 @dataclass
@@ -42,9 +52,10 @@ class AudioDevice:
 
 
 def list_input_devices() -> list[AudioDevice]:
-    devices = sd.query_devices()
-    default_input = sd.default.device[FIRST_CHANNEL_INDEX]
-    
+    with smart_mic.device_lock:
+        devices = sd.query_devices()
+        default_input = sd.default.device[FIRST_CHANNEL_INDEX]
+
     input_devices = []
     for i, dev in enumerate(devices):
         if dev["max_input_channels"] > 0:  # type: ignore[index]
@@ -96,8 +107,31 @@ def _output_active() -> bool:
         return False
 
 
+def _bluetooth_device(*, input_device: bool) -> bool:
+    """Read the current default transport without starting an audio stream."""
+    try:
+        import CoreAudio as ca
+        selector = (ca.kAudioHardwarePropertyDefaultInputDevice if input_device
+                    else ca.kAudioHardwarePropertyDefaultOutputDevice)
+        transport = _device_property(selector, ca.kAudioDevicePropertyTransportType)
+        return transport in (ca.kAudioDeviceTransportTypeBluetooth,
+                             ca.kAudioDeviceTransportTypeBluetoothLE)
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        return False
+
+
+def bluetooth_input() -> bool:
+    return _bluetooth_device(input_device=True)
+
+
+def _bluetooth_output() -> bool:
+    return _bluetooth_device(input_device=False)
+
+
 def _play_cue(tone: "NDArray", sample_rate: int) -> None:
     """Mix the cue through macOS without opening a PortAudio output stream."""
+    if _bluetooth_output():
+        return
     import objc
     from AVFoundation import AVAudioPlayer
     from Foundation import NSData
@@ -247,18 +281,44 @@ class VADState:
         self.current_chunk = []
 
 
+def _selected_buffer_frames(device: int) -> int:
+    """PortAudio indexes and Core Audio IDs differ. Require a unique exact match."""
+    import CoreAudio as ca
+
+    name = sd.query_devices(device)["name"]
+    if not isinstance(name, str) or not name:
+        return 0
+
+    def read(obj, selector, capacity):
+        address = ca.AudioObjectPropertyAddress(selector, ca.kAudioObjectPropertyScopeGlobal, 0)
+        status, size, data = ca.AudioObjectGetPropertyData(obj, address, 0, b"", capacity, None)
+        return data[:size] if not status and 0 < size <= capacity else b""
+
+    ids = read(ca.kAudioObjectSystemObject, ca.kAudioHardwarePropertyDevices, 4096)
+    if len(ids) % 4:
+        return 0
+    matches = [obj for obj, in struct.iter_unpack("=I", ids)
+               if read(obj, ca.kAudioDevicePropertyDeviceName, 1024).rstrip(b"\0") == name.encode()]
+    if len(matches) != 1:
+        return 0
+    data = read(matches[0], ca.kAudioDevicePropertyBufferFrameSize, 4)
+    return int.from_bytes(data, "little") if len(data) == 4 else 0
+
+
 def _input_buffer(device: int | None) -> dict[str, int]:
-    """Match the default mic's current Core Audio buffer on each open."""
+    """Match the actual input's current Core Audio buffer on each open."""
     try:
-        if device is not None and device != sd.default.device[0]:
-            return {}
         import CoreAudio as ca
 
-        frames = _device_property(ca.kAudioHardwarePropertyDefaultInputDevice, ca.kAudioDevicePropertyBufferFrameSize)
+        if device is not None and device != sd.default.device[0]:
+            frames = _selected_buffer_frames(device)
+        else:
+            frames = _device_property(ca.kAudioHardwarePropertyDefaultInputDevice,
+                                      ca.kAudioDevicePropertyBufferFrameSize)
         if 32 <= frames <= 2048:
             # PortAudio rounds the host buffer up to a multiple of the callback size.
             return {"blocksize": frames, "latency": 0}
-    except (ImportError, AttributeError, TypeError, ValueError, OSError, sd.PortAudioError):
+    except (ImportError, AttributeError, TypeError, ValueError, OSError, IndexError, sd.PortAudioError):
         logger.debug("Could not read the mic buffer, using configured block size")
     return {}
 
@@ -274,12 +334,21 @@ class AudioCapture:
         self._vad_config = vad_config
         self._on_chunk_ready = on_chunk_ready
 
+        self._input_rate = audio_config.sample_rate
+        self._tail_deadline: float | None = None
+        self._last_adc_end: float | None = None
+        self._drain_reason = "timeout"
         self._stream: sd.InputStream | None = None
         self._recording = False
         self._recording_started_at = 0.0
         self._current_rms: float = 0.0
-        # Silence finalization re-enters the capture lock from the audio callback.
+        # Silence finalization re-enters the capture lock from the packet worker.
         self._lock = threading.RLock()
+        self._stopping = False
+        self._release_time: float | None = None
+        self._drained = threading.Event()
+        self._packets: queue.SimpleQueue = queue.SimpleQueue()
+        self._processor: threading.Thread | None = None
 
         pre_roll_samples = int(vad_config.pre_roll_s * audio_config.sample_rate)
         self._vad = VADState(pre_roll=deque(maxlen=pre_roll_samples))
@@ -299,60 +368,135 @@ class AudioCapture:
             return 0.0
         return time.time() - self._recording_started_at
 
-    def start(self) -> None:
+    def start(self, *, mic: smart_mic.Mic | None = None) -> None:
         with self._lock:
-            if self._recording:
+            if self._recording or self._stopping:
                 return
             self._recording = True
+            self._last_adc_end = None
+            self._input_rate = self._audio_config.sample_rate
+            self._drain_reason = "timeout"
             self._recording_started_at = time.time()
             pre_roll_samples = int(
                 self._vad_config.pre_roll_s * self._audio_config.sample_rate
             )
             self._vad.reset(pre_roll_samples)
 
-        self._start_stream()
+        self._packets = queue.SimpleQueue()
+        if mic is None:
+            self._start_stream()
+        else:
+            self._start_stream(mic)
+        self._processor = threading.Thread(target=self._consume_packets, args=(self._packets,),
+                                           name="Dictate capture", daemon=True)
+        self._processor.start()
 
-    def stop(self) -> float:
-        """Stop recording and return the duration.
-        
-        Note: We set _recording = False before stopping the stream to prevent
-        the callback from processing stale data during the race with the callback thread.
-        """
+    def stop(self, *, finish_word: bool = False) -> float:
+        """Drain through release, or through the explicitly enabled short tail."""
         with self._lock:
-            if not self._recording:
+            if not self._recording or self._stopping:
                 return 0.0
-            # Set recording to False BEFORE stopping stream to prevent
-            # callback from processing stale data during the race
-            self._recording = False
+            self._stopping = True
+            released = time.monotonic()
+            self._tail_deadline = released + FINISH_WORD_S if finish_word else None
             duration = time.time() - self._recording_started_at
+            # Stream.time and inputBufferAdcTime share the same PortAudio clock.
+            # A device may still owe us several buffers at key-up.
+            try:
+                cutoff = self._stream.time if self._stream is not None else None
+            except (AttributeError, OSError, sd.PortAudioError):
+                cutoff = None
+            self._drained.clear()
+            if isinstance(cutoff, (int, float)) and math.isfinite(cutoff) and cutoff > 0:
+                self._release_time = cutoff + (FINISH_WORD_S if finish_word else 0.0)
+            else:
+                cutoff = None
+                self._drain_reason = "no stream clock"
 
+        if cutoff is not None or finish_word:
+            budget = FINISH_WORD_TIMEOUT_S if finish_word else RELEASE_DRAIN_TIMEOUT_S
+            self._drained.wait(max(0.0, released + budget - time.monotonic()))
+
+        # Only packets delivered before this sentinel can be processed. This
+        # also preserves already queued speech if the driver lacks a clock.
+        self._packets.put(None)
+        self._recording = False
+        drain_ms = round(1000 * (time.monotonic() - released))
         self._stop_stream()
-        self._finalize_chunk(force=True)
+        if self._processor is not None:
+            self._processor.join()
+            self._processor = None
+        self._packets = queue.SimpleQueue()
+        # Numeric timing only. Unknown timestamps must not masquerade as success.
+        tail_ms = (round(1000 * (self._last_adc_end - cutoff))
+                   if self._last_adc_end is not None and cutoff is not None else None)
+        logger.info("Input release rate=%d wait_ms=%d tail_ms=%s reason=%s",
+                    self._input_rate, drain_ms, tail_ms, self._drain_reason)
+        try:
+            self._finalize_chunk(force=True)
+        finally:
+            with self._lock:
+                self._stopping = False
+                self._release_time = None
+                self._tail_deadline = None
         return duration
 
-    def _open_input(self, device: int | None) -> None:
-        options = _input_buffer(device) or {"blocksize": self._audio_config.block_size}
-        stream = sd.InputStream(
-            samplerate=self._audio_config.sample_rate,
-            channels=self._audio_config.channels,
-            dtype="float32",
-            device=device,
-            callback=self._audio_callback,
-            **options,
-        )
-        try:
-            stream.start()
-        except Exception:
-            stream.close()
-            raise
-        self._stream = stream
+    def _open_input(self, device: int | None, *, mic: smart_mic.Mic | None = None) -> None:
+        if mic is not None:
+            options = {"blocksize": mic.frames, "latency": 0} if 32 <= mic.frames <= 4096 else {}
+        else:
+            options = _input_buffer(device)
+        target = self._audio_config.sample_rate
+        rates = [target]
+        # On a 48 kHz mic, 512 native frames take 10.7 ms. Asking PortAudio
+        # for 512 frames at 16 kHz batches three device periods per callback.
+        if mic is not None:
+            if target == DEFAULT_SAMPLE_RATE and mic.rate in (32000, 44100, 48000, 88200, 96000):
+                rates.insert(0, mic.rate)
+        elif options and device is not None and target == DEFAULT_SAMPLE_RATE:
+            try:
+                if sd.query_devices(device, "input")["default_samplerate"] == 48_000:
+                    rates.insert(0, 48_000)
+            except (KeyError, IndexError, TypeError, ValueError, OSError, sd.PortAudioError):
+                pass
+        for rate in rates:
+            self._input_rate = rate
+            self._vad.reset(int(self._vad_config.pre_roll_s * rate))
+            try:
+                stream = sd.InputStream(
+                    samplerate=rate,
+                    channels=self._audio_config.channels,
+                    dtype="float32",
+                    device=device,
+                    callback=self._audio_callback,
+                    **(options or {"blocksize": self._audio_config.block_size}),
+                )
+                try:
+                    if mic is not None:
+                        smart_mic.verify_stream(stream, mic)
+                    stream.start()
+                except Exception:
+                    stream.close()
+                    raise
+            except (sd.PortAudioError, ValueError, OSError):
+                if rate == target:
+                    raise
+                # Retry the same microphone at the old rate first. Discard
+                # any startup packets whose sample clock no longer applies.
+                self._packets = queue.SimpleQueue()
+                continue
+            self._stream = stream
+            return
 
-    def _start_stream(self) -> None:
+    def _start_stream(self, mic: smart_mic.Mic | None = None) -> None:
         device = self._audio_config.device_id
         try:
-            self._open_input(device)
+            if mic is not None:
+                self._open_input(mic.index, mic=mic)
+            else:
+                self._open_input(device)
         except Exception as e:
-            if device is not None:
+            if mic is None and device is not None and not bluetooth_input():
                 logger.warning("Device %s failed (%s), falling back to system default", device, e)
                 try:
                     self._open_input(None)
@@ -369,9 +513,12 @@ class AudioCapture:
         if self._stream:
             try:
                 self._stream.stop()
-                self._stream.close()
             except Exception as e:
                 logger.warning("Error stopping audio stream: %s", e)
+            try:
+                self._stream.close()
+            except Exception as e:
+                logger.warning("Error closing audio stream: %s", e)
             finally:
                 self._stream = None
 
@@ -379,9 +526,23 @@ class AudioCapture:
         self,
         indata: "NDArray[np.float32]",
         frames: int,
-        time_info: dict,
+        time_info: object,
         status: sd.CallbackFlags,
     ) -> None:
+        # The driver reuses its buffers. Copy just the channel and timestamp,
+        # then return without waiting for a lock, logging, VAD or model work.
+        self._packets.put((indata[:, FIRST_CHANNEL_INDEX].copy(),
+                           getattr(time_info, "inputBufferAdcTime", None), status, time.monotonic()))
+
+    def _consume_packets(self, packets: queue.SimpleQueue) -> None:
+        while (packet := packets.get()) is not None:
+            try:
+                self._handle_packet(*packet)
+            except Exception:
+                logger.exception("Error processing microphone buffer")
+
+    def _handle_packet(self, audio: NDArray[np.float32], start: float | None,
+                       status: sd.CallbackFlags, delivered: float | None = None) -> None:
         if status:
             # Handle specific callback flags
             if status.input_overflow:
@@ -394,17 +555,40 @@ class AudioCapture:
             if not (status.input_overflow or status.input_underflow):
                 logger.warning("Audio callback status: %s", status)
 
-        audio = indata[:, FIRST_CHANNEL_INDEX].astype(np.float32, copy=True)
-        self._process_audio_block(audio)
+        with self._lock:
+            cutoff = self._release_time
+            if not isinstance(start, (int, float)) or not math.isfinite(start) or start <= 0:
+                start = None
+            if self._stopping and self._drained.is_set():
+                return
+            if cutoff is not None and start is not None:
+                remaining = round((cutoff - start) * self._input_rate)
+                if remaining <= len(audio):
+                    self._drain_reason = "cutoff"
+                    self._drained.set()
+                    if remaining <= 0:
+                        return
+                    audio = audio[:remaining]
+            elif self._tail_deadline is not None:
+                # Some devices do not timestamp input buffers. Only keep a
+                # whole buffer if it was already delivered by the deadline.
+                self._drain_reason = "delivery clock"
+                if delivered is None or delivered > self._tail_deadline:
+                    self._drained.set()
+                    return
+            elif cutoff is not None:
+                self._drain_reason = "missing ADC clock"
+                self._drained.set()
+                return
+            self._last_adc_end = start + len(audio) / self._input_rate if start is not None else None
+            self._process_audio_block(audio)
 
     def _process_audio_block(self, audio: "NDArray[np.float32]") -> None:
         now = time.time()
 
         with self._lock:
-            if not self._recording:
+            if not self._recording and not self._stopping:
                 return
-
-            self._vad.pre_roll.extend(audio.tolist())
 
             rms = float(np.sqrt(np.mean(audio * audio) + RMS_EPSILON))
             self._current_rms = rms
@@ -426,6 +610,12 @@ class AudioCapture:
                     if silence_duration >= self._vad_config.silence_timeout_s:
                         self._finalize_chunk(force=False)
                         self._vad.in_speech = False
+            # During continuous speech the chunk already owns these samples.
+            # Preserve only idle audio for the next onset, never replay a chunk.
+            if self._vad.in_speech:
+                self._vad.pre_roll.clear()
+            else:
+                self._vad.pre_roll.extend(audio.tolist())
 
     def _finalize_chunk(self, force: bool) -> None:
         with self._lock:
@@ -437,6 +627,10 @@ class AudioCapture:
             self._vad.current_chunk = []
 
         chunk = np.concatenate(chunks).astype(np.float32)
+        if self._input_rate != self._audio_config.sample_rate:
+            # Filter the whole utterance once, preserving phase across input
+            # buffers (512 is not a multiple of three).
+            chunk = resample_poly(chunk, self._audio_config.sample_rate, self._input_rate)
         chunk = np.clip(chunk, AUDIO_CLIP_MIN, AUDIO_CLIP_MAX)
         chunk_i16 = (chunk * INT16_MAX).astype(np.int16)
 

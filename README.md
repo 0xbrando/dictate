@@ -101,7 +101,7 @@ Already know your way around? Choose **Skip for now** to use your current settin
 1. Open **System Settings**, then **Privacy & Security**.
 2. Allow **Microphone** for the app you launched Dictate from, usually Terminal.
 3. Allow **Accessibility** for the same app so Dictate can hear the shortcut and paste.
-4. Quit and reopen Dictate after changing permissions.
+4. If your shortcut still doesn’t work, quit and reopen Dictate.
 
 ### Try a sentence
 
@@ -178,7 +178,7 @@ You can hear when Dictate starts and stops recording without looking up at the m
 
 **Watching a video while you dictate?** In the [source version](CONTRIBUTING.md#run-the-source-version), Soft Pop plays about 10 dB quieter when your Mac’s audio output is active. Your video keeps its own volume. Some apps keep audio active while paused, so you may still hear the quieter cue.
 
-The source version also plays all cues through macOS and tries to match the default microphone’s existing audio buffer size. These changes are [unreleased](CHANGELOG.md#unreleased) and aren’t in 2.6.0.
+**Using Bluetooth headphones?** The source version skips recording cues and previews to avoid interrupting playback. Dictate remembers your sound for the next time you use speakers or wired headphones.
 
 ## Use two Macs
 
@@ -197,6 +197,8 @@ If you miss the window, select the line in **Recent** on the first Mac. That pas
 | If you want to… | Open the waveform menu and choose… |
 | --- | --- |
 | Switch from a laptop mic to a desk mic | **Input Device**. Choose **Follow System Default** to follow macOS. |
+| Switch between approved mics automatically | **Input Device** then **Smart Mic** ([source version](#smart-mic)) |
+| Keep the end of the last word | **Advanced...** then **Finish Last Word (+200 ms)** (source version) |
 | Use a different key | **Advanced...** then **Push-to-Talk Key** |
 | Keep what you said without rewriting | **Writing Style** then **Raw** |
 | Turn a spoken list into notes | **Writing Style** then **Bullet Points** |
@@ -207,7 +209,19 @@ If you miss the window, select the line in **Recent** on the first Mac. That pas
 
 If Dictate mishears you, check **Input Device** first. You’ll find **Input Language** under **Advanced...**. [The guide](docs/guide.md) covers speech engines, writing styles, model sizes and local servers.
 
+### Smart Mic
+
+Smart Mic and Finish Last Word are [unreleased](CHANGELOG.md#unreleased). Both are off by default in the [source version](CONTRIBUTING.md#run-the-source-version).
+
+1. Open **Input Device** and turn on **Smart Mic**.
+2. Open **Approved Microphones** and check your preferred wired mic first.
+3. Check any backups in the order you want Dictate to try them.
+
+Dictate checks your choices each time you press the shortcut. An approved built-in mic comes last and only works with the lid open. If no approved mic is available, recording stays off. Choosing a mic manually or selecting **Follow System Default** turns off Smart Mic.
+
 ## Privacy
+
+Smart Mic saves approved microphone names and a hash of each device ID on your Mac. It checks connected devices without recording while idle.
 
 ### Does Dictate work offline?
 
@@ -223,7 +237,9 @@ The clipboard is separate from processing. Universal Clipboard, clipboard manage
 
 ## Troubleshooting
 
-**Playback skips when I press the shortcut.** Temporarily choose **Advanced...** then **Sounds** then **None**. Try the same video again, then restore your preferred sound. If the skip persists with cues off, try another microphone under **Input Device**. When reporting the issue, mention whether it happens on press, during speech or on release. You don’t need to share a recording.
+**Playback skips when I press the shortcut.** If your audio interface appears twice, try its direct hardware input under **Input Device**. This can bypass effects from the mixer app. To check whether a cue is causing the skip, choose **Advanced...** then **Sounds** then **None**.
+
+**The last word gets cut off.** In the source version, try **Advanced...** then **Finish Last Word (+200 ms)**. For push-to-talk, Dictate can include up to 200 ms of audio after you release the key and waits up to 250 ms for the final audio buffers.
 
 **A download stopped.** Check your connection and disk space. From 2.5.7 onward, select **Click to retry** in the waveform menu if it appears. If cleanup is unavailable, you can still dictate. Run `dictate doctor` to see which speech engine will load.
 

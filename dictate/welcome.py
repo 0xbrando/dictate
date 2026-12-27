@@ -6,7 +6,7 @@ import time
 
 import AppKit as A
 import objc
-from AVFoundation import AVCaptureDevice, AVMediaTypeAudio, AVAuthorizationStatusAuthorized
+from AVFoundation import AVAuthorizationStatusAuthorized, AVCaptureDevice, AVMediaTypeAudio
 from HIServices import AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt
 
 from dictate.config import is_model_cached
@@ -196,7 +196,7 @@ class Welcome(A.NSObject):
                 help_text = "Click the button beside Microphone, then allow Dictate to use it. Your voice is processed on this Mac."
             elif not access:
                 hint = f"Enable {key} for dictation"
-                help_text = "Click Open Settings and turn on Dictate in Accessibility. If it’s already on, remove the old entry and add Dictate from Applications."
+                help_text = "Click Open Settings and enable Dictate in Accessibility so the shortcut works and Dictate can paste your text."
             else:
                 hint = "Both permissions are on"
                 help_text = "Choose Continue to pick a model, or skip setup to use your current settings. Missing models will download once."

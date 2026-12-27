@@ -111,6 +111,8 @@ def mock_app():
         prefs.quality_preset = 0
         prefs.device_id = None
         prefs.device_name = None
+        prefs.smart_mic = False
+        prefs.approved_mics = {}
         prefs.whisper_language = "en"
         prefs.stt_engine = MagicMock()
         prefs.stt_model = "test-model"
@@ -372,6 +374,22 @@ class TestRecording:
     @pytest.fixture(autouse=True)
     def ready(self, mock_app):
         mock_app._pipeline = MagicMock()
+
+    def test_microphone_renumbered_between_presses(self, mock_app):
+        from dictate.audio import AudioDevice
+        from dictate.presets import Preferences
+
+        mock_app._audio = MagicMock(is_recording=False)
+        mock_app._prefs = Preferences(device_id=15, device_name="USB mic")
+        mock_app._config.audio.device_id = 15
+        selected = []
+        mock_app._audio.start.side_effect = lambda: selected.append(mock_app._config.audio.device_id)
+        with patch("dictate.menubar.play_tone"), patch("dictate.audio.list_input_devices") as inputs:
+            inputs.return_value = [AudioDevice(15, "Line In"), AudioDevice(17, "USB mic")]
+            mock_app._start_recording()
+            inputs.return_value = [AudioDevice(15, "USB mic"), AudioDevice(17, "Headset")]
+            mock_app._start_recording()
+        assert selected == [17, 15]
 
     def test_failed_startup_preserves_retry_without_recording(self, mock_app):
         mock_app._pipeline = None
@@ -1318,8 +1336,9 @@ class TestBuildMicMenuR2:
         dev2 = MagicMock(index=1, name="Mic 2", is_default=False)
         with patch("dictate.menubar.list_input_devices", return_value=[dev1, dev2]):
             menu = mock_app._build_mic_menu()
-            assert len(menu._children) == 4
-            assert menu._children[0].title.startswith("Follow System Default")
+            assert len(menu._children) == 6
+            assert menu._children[0].title == "Smart Mic"
+            assert menu._children[2].title.startswith("Follow System Default")
 
     def test_marks_selected(self, mock_app):
         dev = MagicMock(index=5, name="USB Mic", is_default=False)
@@ -2158,3 +2177,124 @@ def test_disabled_event_tap_stops_recording_before_restarting(mock_app):
         stop.assert_called_once()
         assert not mock_app._ptt_held
         assert "unavailable" in mock_app._shortcut_issue
+
+
+@pytest.mark.parametrize("enabled,key_release,held,expected", [
+    (True, True, 1.0, True),
+    (False, True, 1.0, False),
+    (True, False, 1.0, False),
+    (True, True, 0.1, False),
+])
+def test_only_eligible_releases_can_extend_capture(mock_app, enabled, key_release, held, expected):
+    mock_app._audio = MagicMock(is_recording=True, recording_duration=held)
+    mock_app._audio.stop.return_value = held
+    mock_app._config.min_hold_to_process_s = 0.25
+    mock_app._prefs.finish_word = enabled
+    with patch("dictate.menubar.play_tone"):
+        mock_app._stop_recording(key_release=key_release)
+    mock_app._audio.stop.assert_called_once_with(finish_word=expected)
+
+
+def test_finish_word_is_opt_in_and_persists(mock_app, monkeypatch, tmp_path):
+    from dictate import presets
+    monkeypatch.setattr(presets, "PREFS_FILE", tmp_path / "local.json")
+    monkeypatch.setattr(presets, "PREFS_DIR", tmp_path)
+    presets.PREFS_FILE.write_text('{"_prefs_version": 8}')
+    mock_app._prefs = presets.Preferences.load()
+    assert mock_app._prefs.finish_word is False
+    sender = MagicMock()
+    for state in (True, False):
+        mock_app._on_finish_word_toggle(sender)
+        assert sender.state is state
+        assert presets.Preferences.load().finish_word is state
+
+
+def test_named_mic_disconnected_does_not_open_headset_unless_selected(mock_app):
+    mock_app._pipeline = MagicMock()
+    mock_app._audio = MagicMock(is_recording=False)
+    mock_app._prefs.device_id = None
+    mock_app._prefs.device_name = "USB mic"
+    with patch("dictate.menubar.bluetooth_input", return_value=True), patch("dictate.menubar.play_tone"):
+        mock_app._start_recording()
+        mock_app._audio.start.assert_not_called()
+        mock_app._prefs.device_name = None
+        mock_app._start_recording()
+        mock_app._audio.start.assert_called_once()
+
+
+def test_smart_mic_allows_only_explicit_choices_and_preserves_manual(mock_app):
+    from dictate import smart_mic
+    from dictate.presets import Preferences
+
+    app = mock_app
+    desk = smart_mic.Mic("a" * 64, "USB mic", 8, 130, False, 48000, 512)
+    app._prefs = Preferences(device_id=8, device_name=desk.name)
+    app._inventory.scan = MagicMock(return_value=[desk])
+    with (patch.object(app._prefs, "save"), patch.object(app, "_apply_prefs"),
+          patch.object(app, "_build_menu"), patch("dictate.menubar.list_input_devices", return_value=[])):
+        app._on_smart_toggle(None)
+        assert app._prefs.smart_mic and app._smart_choice is None
+        menu = app._build_mic_menu()
+        assert menu._children[0].state
+        approved = next(c for c in menu._children if c and c.title == "Approved Microphones")
+        item = next(c for c in approved._children if c and c.title == desk.name)
+        item.callback(item)
+        assert app._prefs.approved_mics == {desk.key: desk.name}
+        assert app._smart_choice == desk
+        app._inventory.scan.return_value = []
+        app._refresh_smart_mic()
+        disconnected = app._approved_menu()._children[-1]
+        assert disconnected.state and "disconnected" in disconnected.title
+        disconnected.callback(disconnected)
+        assert app._prefs.approved_mics == {}
+        app._select_microphone(None)
+        assert not app._prefs.smart_mic and app._prefs.device_name is None
+
+
+def test_smart_mic_rechecks_each_press_and_does_not_switch_mid_word(mock_app):
+    from dictate import smart_mic
+
+    app = mock_app
+    desk = smart_mic.Mic("a" * 64, "USB", 8, 130, False, 48000, 512)
+    back = smart_mic.Mic(desk.key, desk.name, 4, 204, False, 48000, 256)
+    app._prefs.smart_mic = True
+    app._prefs.approved_mics = {desk.key: desk.name}
+    app._pipeline = MagicMock()
+    app._audio = MagicMock(is_recording=False)
+    app._inventory.scan = MagicMock(side_effect=[[desk], [], [back]])
+    with patch("dictate.menubar.play_tone"):
+        app._start_recording()
+        app._audio.start.assert_called_once_with(mic=desk)
+        assert app._refresh_smart_mic() is False
+        assert app._inventory.scan.call_count == 1
+        app._is_recording = False
+        app._start_recording()
+        assert app._audio.start.call_count == 1
+        app._start_recording()
+        app._audio.start.assert_called_with(mic=back)
+        assert app._audio.start.call_count == 2
+        app._prefs.refresh_microphone.assert_not_called()
+
+
+@pytest.mark.parametrize("returning,step,expected", [(True, 1, 1), (False, 1, 0), (True, 2, 0)])
+def test_permission_repair_resumes_saved_setup_only_after_listener_ready(mock_app, returning, step, expected):
+    welcome = MagicMock()
+    welcome.mic_allowed.return_value = True
+    welcome.COMPLETED.exists.return_value = returning
+    mock_app._welcome = MagicMock(step=step)
+    mock_app._listener = None
+    window = mock_app._welcome.window
+    with (
+        patch.dict(sys.modules, {"dictate.welcome": welcome}),
+        patch("dictate.output._accessibility_trusted", return_value=False) as trusted,
+        patch.object(mock_app, "_start_keyboard_listener"),
+    ):
+        mock_app._check_shortcut()
+        trusted.return_value = True
+        mock_app._next_shortcut_check = 0
+        mock_app._check_shortcut()
+        window.close.assert_not_called()
+        mock_app._listener = MagicMock()
+        mock_app._next_shortcut_check = 0
+        mock_app._check_shortcut()
+        assert window.close.call_count == expected

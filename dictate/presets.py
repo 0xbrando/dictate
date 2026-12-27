@@ -8,10 +8,14 @@ import os
 import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from dictate.api_http import is_local_url, local_endpoint
 from dictate.config import LLMBackend, LLMModel, STTEngine
 from dictate.llm_discovery import _clean_model_name, discover_llm
+
+if TYPE_CHECKING:
+    from pynput.keyboard import Key
 
 logger = logging.getLogger(__name__)
 
@@ -232,6 +236,9 @@ class Preferences:
     llm_endpoint: str = "localhost:11434"  # LLM endpoint for API backend
     api_model: str = "default"  # model name to ask the endpoint for
     advanced_mode: bool = False
+    finish_word: bool = False
+    smart_mic: bool = False
+    approved_mics: dict[str, str] = field(default_factory=dict)
     # Cached discovered model name (not saved, refreshed on launch)
     _discovered_model: str | None = field(default=None, repr=False)
 
@@ -322,7 +329,14 @@ class Preferences:
             if version <= 7 and raw_stt >= 1:
                 raw_stt += 1  # shift Parakeet and Whisper down
 
+            stored_mics = data.get("approved_mics", {})
+            approved = {
+                key: name for key, name in stored_mics.items()
+                if isinstance(key, str) and len(key) == 64 and isinstance(name, str) and name
+            } if isinstance(stored_mics, dict) else {}
             prefs = cls(
+                smart_mic=data.get("smart_mic") is True,
+                approved_mics=approved,
                 device_id=data.get("device_id"),
                 device_name=data.get("device_name"),
                 quality_preset=raw_preset,
@@ -338,8 +352,9 @@ class Preferences:
                 llm_endpoint=data.get("llm_endpoint", "localhost:11434"),
                 api_model=data.get("api_model", "default"),
                 advanced_mode=data.get("advanced_mode", False),
+                finish_word=data.get("finish_word") is True,
             )
-            prefs._find_microphone()
+            prefs.refresh_microphone()
             prefs._refresh_discovery()  # Discover model at startup
             return prefs
         except (json.JSONDecodeError, OSError):
@@ -350,6 +365,7 @@ class Preferences:
 
     def select_device(self, device_id: int | None) -> None:
         """Choose a microphone, or None to follow the macOS default."""
+        self.smart_mic = False
         self.device_id = device_id
         self.device_name = (self._microphone_names() or {}).get(device_id)
 
@@ -362,7 +378,7 @@ class Preferences:
             logger.warning("Could not list microphones", exc_info=True)
             return None
 
-    def _find_microphone(self) -> None:
+    def refresh_microphone(self) -> None:
         """Match the saved microphone's name to its current number."""
         if self.device_name is None:
             return  # a number with no name was saved before 2.5.6, so the menu bar app asks about it
@@ -370,7 +386,7 @@ class Preferences:
         if names is not None and names.get(self.device_id) != self.device_name:
             self.device_id = next((i for i, name in names.items() if name == self.device_name), None)
             if self.device_id is None:
-                logger.warning("%s is not connected, using the macOS default", self.device_name)
+                logger.warning("The selected microphone is not connected")
 
     def _refresh_discovery(self) -> None:
         """Refresh the discovered model name from the endpoint."""

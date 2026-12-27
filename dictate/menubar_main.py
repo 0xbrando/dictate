@@ -280,7 +280,10 @@ def _config_command(args: list[str]) -> int:
     cmd_label = next((k[1] for k in COMMAND_KEYS if k[0] == prefs.command_key), prefs.command_key)
     in_lang = next((l[1] for l in INPUT_LANGUAGES if l[0] == prefs.input_language), prefs.input_language)
     out_lang = next((l[1] for l in OUTPUT_LANGUAGES if l[0] == prefs.output_language), prefs.output_language)
-    if prefs.device_id is None:
+    if prefs.smart_mic is True:
+        device_value = "Smart Mic"
+        device_label = f"{len(prefs.approved_mics)} approved"
+    elif prefs.device_id is None:
         device_value = "auto"
         device_label = f"{prefs.device_name} is not connected" if prefs.device_name else "Follow macOS default"
     else:
@@ -417,7 +420,9 @@ def _show_status() -> int:
         print(f"  Input language: {prefs.input_language}")
         print(f"  Output language: {prefs.output_language}")
         print(f"  PTT key: {prefs.ptt_key}")
-        if prefs.device_id is None:
+        if prefs.smart_mic is True:
+            print(f"  Input device: Smart Mic ({len(prefs.approved_mics)} approved)")
+        elif prefs.device_id is None:
             missing = f", {prefs.device_name} is not connected" if prefs.device_name else ""
             print(f"  Input device: auto (follow macOS default{missing})")
         else:
@@ -695,7 +700,14 @@ def _list_devices() -> int:
         return 1
 
     selected_device = next((d for d in devices if d.index == prefs.device_id), None)
-    if prefs.device_id is None and prefs.device_name:
+    chosen = None
+    if prefs.smart_mic is True:
+        from dictate import smart_mic
+
+        chosen = smart_mic.choose(smart_mic.Inventory().scan(), prefs.approved_mics)
+        label = chosen.name if chosen else "No approved mic available"
+        print(f"  {D}Smart Mic: {label}{N}\n")
+    elif prefs.device_id is None and prefs.device_name:
         print(f"  {Y}{prefs.device_name} is not connected. Using the macOS default input.{N}\n")
     elif prefs.device_id is None:
         print(f"  {D}Using: follow macOS default input{N}\n")
@@ -705,7 +717,10 @@ def _list_devices() -> int:
         print(f"  {Y}Using unavailable device_id: {prefs.device_id}{N}\n")
 
     for dev in devices:
-        is_selected = dev.index == prefs.device_id or (prefs.device_id is None and dev.is_default)
+        if prefs.smart_mic is True:
+            is_selected = chosen is not None and dev.index == chosen.index
+        else:
+            is_selected = dev.index == prefs.device_id or (prefs.device_id is None and dev.is_default)
         labels = []
         if is_selected:
             labels.append("selected")
