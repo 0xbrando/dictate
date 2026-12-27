@@ -223,6 +223,30 @@ class VADState:
         self.current_chunk = []
 
 
+def _input_buffer(device: int | None) -> dict[str, int]:
+    """Match the default mic's current Core Audio buffer on each open."""
+    try:
+        if device is not None and device != sd.default.device[0]:
+            return {}
+        import CoreAudio as ca
+
+        def read_uint32(object_id, selector):
+            address = ca.AudioObjectPropertyAddress(selector, ca.kAudioObjectPropertyScopeGlobal, 0)
+            status, size, data = ca.AudioObjectGetPropertyData(object_id, address, 0, b"", 4, None)
+            if status or size != 4:
+                raise ValueError("Unavailable audio property")
+            return int.from_bytes(data, "little")
+
+        mic = read_uint32(ca.kAudioObjectSystemObject, ca.kAudioHardwarePropertyDefaultInputDevice)
+        frames = read_uint32(mic, ca.kAudioDevicePropertyBufferFrameSize)
+        if 32 <= frames <= 2048:
+            # PortAudio rounds the host buffer up to a multiple of the callback size.
+            return {"blocksize": frames, "latency": 0}
+    except (ImportError, AttributeError, TypeError, ValueError, OSError, sd.PortAudioError):
+        logger.debug("Could not read the mic buffer, using configured block size")
+    return {}
+
+
 class AudioCapture:
     def __init__(
         self,
@@ -290,32 +314,32 @@ class AudioCapture:
         self._finalize_chunk(force=True)
         return duration
 
+    def _open_input(self, device: int | None) -> None:
+        options = _input_buffer(device) or {"blocksize": self._audio_config.block_size}
+        stream = sd.InputStream(
+            samplerate=self._audio_config.sample_rate,
+            channels=self._audio_config.channels,
+            dtype="float32",
+            device=device,
+            callback=self._audio_callback,
+            **options,
+        )
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        self._stream = stream
+
     def _start_stream(self) -> None:
         device = self._audio_config.device_id
         try:
-            self._stream = sd.InputStream(
-                samplerate=self._audio_config.sample_rate,
-                channels=self._audio_config.channels,
-                dtype="float32",
-                blocksize=self._audio_config.block_size,
-                device=device,
-                callback=self._audio_callback,
-            )
-            self._stream.start()
-        except (sd.PortAudioError, Exception) as e:
-            # If a specific device was selected, try system default before giving up
+            self._open_input(device)
+        except Exception as e:
             if device is not None:
                 logger.warning("Device %s failed (%s), falling back to system default", device, e)
                 try:
-                    self._stream = sd.InputStream(
-                        samplerate=self._audio_config.sample_rate,
-                        channels=self._audio_config.channels,
-                        dtype="float32",
-                        blocksize=self._audio_config.block_size,
-                        device=None,
-                        callback=self._audio_callback,
-                    )
-                    self._stream.start()
+                    self._open_input(None)
                     return
                 except Exception as fallback_err:
                     logger.error("System default device also failed: %s", fallback_err)
